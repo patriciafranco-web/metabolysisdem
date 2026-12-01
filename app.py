@@ -107,7 +107,7 @@ class User(db.Model):
 class AiUsageLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    year_month = db.Column(db.String(7), nullable=False)  # Ej: "2026-11"
+    year_month = db.Column(db.String(7), nullable=False)
     extractions_count = db.Column(db.Integer, nullable=False, default=0)
     monthly_limit = db.Column(db.Integer, nullable=False, default=250)
     updated_at = db.Column(db.String(30), nullable=True)
@@ -388,19 +388,40 @@ def _separar_bloques_por_fecha(texto, fecha_por_defecto):
 
 
 def _separar_labs_y_texto_general(texto, fecha_por_defecto):
-    # Separa si "Lab DD.MM.AA" o "Laboratorio DD.MM.AA" aparece pegado tras otra oración
+    """
+    Separa múltiples fechas de laboratorio incluso si vienen 3 o 4 en el mismo renglón
+    (ej. 'Lab 03.09.26 ... Lab 09.09.26 ... Lab 15.10.26 ...' o fechas cortas repetidas en la misma línea).
+    """
+    texto_base = texto or ""
+    # 1. Separar si aparece 'Lab' / 'Laboratorio' con fecha en cualquier parte de una línea
     texto_preparado = re.sub(
         r'(?<!^)(?<!\n)\s+(lab(?:oratorio)?s?\s*[:\-]?\s*\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b)',
         r'\n\1',
-        texto or "",
+        texto_base,
         flags=re.IGNORECASE
     )
-    lineas = [ln.strip() for ln in texto_preparado.splitlines() if ln.strip()]
-    if not lineas:
+    # 2. Si en una misma línea hay 2 o más fechas cortas DD.MM.AA / DD/MM/AA, dividir antes de cada fecha posterior
+    lineas_expandidas = []
+    for ln in texto_preparado.splitlines():
+        ln_s = ln.strip()
+        if not ln_s:
+            continue
+        fechas_en_ln = list(re.finditer(r'\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b', ln_s))
+        if len(fechas_en_ln) >= 2:
+            # Dividir justo antes de la 2da, 3ra, 4ta fecha si hay texto antes
+            indices = [0] + [m.start() for m in fechas_en_ln[1:]] + [len(ln_s)]
+            for idx in range(len(indices) - 1):
+                trozo = ln_s[indices[idx]:indices[idx + 1]].strip(" ;,-")
+                if trozo:
+                    lineas_expandidas.append(trozo)
+        else:
+            lineas_expandidas.append(ln_s)
+
+    if not lineas_expandidas:
         return [], ""
 
     patron_lab_fecha = re.compile(
-        r'^\s*lab(?:oratorio)?s?\s*[:\-]?\s*(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b',
+        r'^\s*(?:lab(?:oratorio)?s?\s*[:\-]?\s*)?(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b',
         re.IGNORECASE
     )
 
@@ -409,15 +430,16 @@ def _separar_labs_y_texto_general(texto, fecha_por_defecto):
     actual_fecha = None
     actual_lineas = []
 
-    for ln in lineas:
+    for ln in lineas_expandidas:
+        es_lab_explicito = bool(re.match(r'^\s*lab(?:oratorio)?s?\s*[:\-]?\s*\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b', ln, re.IGNORECASE))
         m = patron_lab_fecha.match(ln)
-        if m:
+        if m and (es_lab_explicito or len(fechas_en_ln := list(re.finditer(r'\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b', texto_base))) >= 2):
             if actual_fecha is not None:
                 bloques_lab.append((actual_fecha, "\n".join(actual_lineas).strip()))
             actual_fecha = _normalizar_fecha_corta(m)
             actual_lineas = [ln]
         elif actual_fecha is not None:
-            if re.match(r'^(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\b', ln) or ln.lower().startswith(("plan", "indicacion", "conducta")):
+            if ln.lower().startswith(("plan", "indicacion", "conducta", "tto", "tratamiento")):
                 bloques_lab.append((actual_fecha, "\n".join(actual_lineas).strip()))
                 actual_fecha = None
                 actual_lineas = []
@@ -431,7 +453,7 @@ def _separar_labs_y_texto_general(texto, fecha_por_defecto):
         bloques_lab.append((actual_fecha, "\n".join(actual_lineas).strip()))
 
     fechas_unicas = {f for f, _ in bloques_lab}
-    if len(fechas_unicas) > 1:
+    if len(fechas_unicas) > 1 or len(bloques_lab) > 1:
         texto_general = "\n".join(lineas_generales).strip()
         return bloques_lab, texto_general
     return [], ""
@@ -1249,7 +1271,6 @@ def patient_detail(id):
         uso_ia=uso_ia
     )
 
-# --- RUTA PARA SUBIR Y PREVISUALIZAR ARCHIVO WORD (.docx) O PDF (.pdf) ---
 @app.route('/patient/import_docx/<int:patient_id>', methods=['GET', 'POST'])
 @login_required
 def import_docx(patient_id):
@@ -1644,7 +1665,6 @@ def edit_record(id):
         record.notes = new_notes
         record.conducta_medica = format_text(request.form.get('conducta_medica'))
 
-        # Si se editó el texto de notas y hay cupo de IA, sincroniza los campos extraídos desde las notas
         if new_notes and new_notes != old_notes:
             permitido, _ = puede_usar_ia(current_user, 1)
             if permitido:
