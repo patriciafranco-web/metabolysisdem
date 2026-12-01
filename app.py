@@ -388,7 +388,14 @@ def _separar_bloques_por_fecha(texto, fecha_por_defecto):
 
 
 def _separar_labs_y_texto_general(texto, fecha_por_defecto):
-    lineas = [ln.strip() for ln in (texto or "").splitlines() if ln.strip()]
+    # Separa si "Lab DD.MM.AA" o "Laboratorio DD.MM.AA" aparece pegado tras otra oración
+    texto_preparado = re.sub(
+        r'(?<!^)(?<!\n)\s+(lab(?:oratorio)?s?\s*[:\-]?\s*\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b)',
+        r'\n\1',
+        texto or "",
+        flags=re.IGNORECASE
+    )
+    lineas = [ln.strip() for ln in texto_preparado.splitlines() if ln.strip()]
     if not lineas:
         return [], ""
 
@@ -410,7 +417,7 @@ def _separar_labs_y_texto_general(texto, fecha_por_defecto):
             actual_fecha = _normalizar_fecha_corta(m)
             actual_lineas = [ln]
         elif actual_fecha is not None:
-            if re.match(r'^(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\b', ln) or ln.lower().startswith("plan"):
+            if re.match(r'^(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\b', ln) or ln.lower().startswith(("plan", "indicacion", "conducta")):
                 bloques_lab.append((actual_fecha, "\n".join(actual_lineas).strip()))
                 actual_fecha = None
                 actual_lineas = []
@@ -724,7 +731,6 @@ with app.app_context():
         admin_user.monthly_ai_limit = 999999
         db.session.commit()
 
-    # Cliente Plan Básico activado con 30 días de vencimiento (250 extracciones IA/mes)
     PLAN_BASICO_TAG_FILE = os.path.join(DATA_DIR, '.plan_basico_30d_v1')
     exp_30d = (date.today() + timedelta(days=30)).strftime('%Y-%m-%d')
 
@@ -1565,7 +1571,11 @@ def edit_record(id):
     if not patient:
         flash("No tiene permisos para editar este registro.", "warning")
         return redirect(url_for('index'))
+    current_user = get_current_user()
     if request.method == 'POST':
+        old_notes = (record.notes or "").strip()
+        new_notes = (request.form.get('notes') or "").strip()
+
         record.date = request.form['date']
         record.lab_date = request.form.get('lab_date')
         record.marca_balanza = request.form.get('marca_balanza')
@@ -1631,11 +1641,48 @@ def edit_record(id):
         record.indicaciones_tratamiento = format_text(request.form.get('indicaciones_tratamiento'))
         record.medications = format_text(request.form.get('medications'))
         record.proximo_control = request.form.get('proximo_control')
-        record.notes = request.form.get('notes')
+        record.notes = new_notes
         record.conducta_medica = format_text(request.form.get('conducta_medica'))
-        
+
+        # Si se editó el texto de notas y hay cupo de IA, sincroniza los campos extraídos desde las notas
+        if new_notes and new_notes != old_notes:
+            permitido, _ = puede_usar_ia(current_user, 1)
+            if permitido:
+                datos_re = extraer_datos_con_ia(new_notes, contar_uso=True)
+                if isinstance(datos_re, dict) and datos_re:
+                    if datos_re.get('lab_date'): record.lab_date = datos_re.get('lab_date')
+                    if parse_float(datos_re.get('hemoglobin')) is not None: record.hemoglobin = parse_float(datos_re.get('hemoglobin'))
+                    if parse_float(datos_re.get('glucose')) is not None: record.glucose = parse_float(datos_re.get('glucose'))
+                    if parse_float(datos_re.get('insulin')) is not None: record.insulin = parse_float(datos_re.get('insulin'))
+                    if parse_float(datos_re.get('hba1c')) is not None: record.hba1c = parse_float(datos_re.get('hba1c'))
+                    if parse_float(datos_re.get('triglycerides')) is not None: record.triglycerides = parse_float(datos_re.get('triglycerides'))
+                    if parse_float(datos_re.get('cholesterol_tot')) is not None: record.cholesterol_tot = parse_float(datos_re.get('cholesterol_tot'))
+                    if parse_float(datos_re.get('hdl')) is not None: record.hdl = parse_float(datos_re.get('hdl'))
+                    if parse_float(datos_re.get('ldl')) is not None: record.ldl = parse_float(datos_re.get('ldl'))
+                    if parse_float(datos_re.get('vldl')) is not None: record.vldl = parse_float(datos_re.get('vldl'))
+                    if parse_float(datos_re.get('uric_acid')) is not None: record.uric_acid = parse_float(datos_re.get('uric_acid'))
+                    if parse_float(datos_re.get('got')) is not None: record.got = parse_float(datos_re.get('got'))
+                    if parse_float(datos_re.get('gpt')) is not None: record.gpt = parse_float(datos_re.get('gpt'))
+                    if parse_float(datos_re.get('fa')) is not None: record.fa = parse_float(datos_re.get('fa'))
+                    if parse_float(datos_re.get('urea')) is not None: record.urea = parse_float(datos_re.get('urea'))
+                    if parse_float(datos_re.get('creatinine')) is not None: record.creatinine = parse_float(datos_re.get('creatinine'))
+                    if parse_float(datos_re.get('tsh')) is not None: record.tsh = parse_float(datos_re.get('tsh'))
+                    if parse_float(datos_re.get('t4')) is not None: record.t4 = parse_float(datos_re.get('t4'))
+                    if parse_float(datos_re.get('t3')) is not None: record.t3 = parse_float(datos_re.get('t3'))
+                    if parse_float(datos_re.get('anti_tpo')) is not None: record.anti_tpo = parse_float(datos_re.get('anti_tpo'))
+                    if parse_float(datos_re.get('vit_d')) is not None: record.vit_d = parse_float(datos_re.get('vit_d'))
+                    if parse_float(datos_re.get('vit_b12')) is not None: record.vit_b12 = parse_float(datos_re.get('vit_b12'))
+                    if parse_float(datos_re.get('iron')) is not None: record.iron = parse_float(datos_re.get('iron'))
+                    if parse_float(datos_re.get('ferritin')) is not None: record.ferritin = parse_float(datos_re.get('ferritin'))
+                    if parse_float(datos_re.get('calcium')) is not None: record.calcium = parse_float(datos_re.get('calcium'))
+                    if parse_float(datos_re.get('magnesium')) is not None: record.magnesium = parse_float(datos_re.get('magnesium'))
+                    if parse_float(datos_re.get('platelets')) is not None: record.platelets = parse_float(datos_re.get('platelets'))
+                    if datos_re.get('otros_laboratorios'):
+                        record.otros_laboratorios = datos_re.get('otros_laboratorios')
+
         db.session.commit()
         recalculate_deltas(patient.id)
+        flash("✅ Cambios guardados y sincronizados con la planilla.", "success")
         
         return redirect(url_for('patient_detail', id=patient.id))
     return render_template('edit_record.html', patient=patient, record=record)
