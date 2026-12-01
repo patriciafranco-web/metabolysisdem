@@ -389,27 +389,25 @@ def _separar_bloques_por_fecha(texto, fecha_por_defecto):
 
 def _separar_labs_y_texto_general(texto, fecha_por_defecto):
     """
-    Separa múltiples fechas de laboratorio incluso si vienen 3 o 4 en el mismo renglón
-    (ej. 'Lab 03.09.26 ... Lab 09.09.26 ... Lab 15.10.26 ...' o fechas cortas repetidas en la misma línea).
+    Separa múltiples bloques de laboratorio por fecha (incluso si vienen 3 o 4 en el mismo renglón)
+    sin cortar planes ni notas clínicas normales.
     """
     texto_base = texto or ""
-    # 1. Separar si aparece 'Lab' / 'Laboratorio' con fecha en cualquier parte de una línea
     texto_preparado = re.sub(
         r'(?<!^)(?<!\n)\s+(lab(?:oratorio)?s?\s*[:\-]?\s*\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b)',
         r'\n\1',
         texto_base,
         flags=re.IGNORECASE
     )
-    # 2. Si en una misma línea hay 2 o más fechas cortas DD.MM.AA / DD/MM/AA, dividir antes de cada fecha posterior
+
     lineas_expandidas = []
     for ln in texto_preparado.splitlines():
         ln_s = ln.strip()
         if not ln_s:
             continue
-        fechas_en_ln = list(re.finditer(r'\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b', ln_s))
-        if len(fechas_en_ln) >= 2:
-            # Dividir justo antes de la 2da, 3ra, 4ta fecha si hay texto antes
-            indices = [0] + [m.start() for m in fechas_en_ln[1:]] + [len(ln_s)]
+        labs_en_ln = list(re.finditer(r'\blab(?:oratorio)?s?\s*[:\-]?\s*\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b', ln_s, re.IGNORECASE))
+        if len(labs_en_ln) >= 2:
+            indices = [0] + [m.start() for m in labs_en_ln[1:]] + [len(ln_s)]
             for idx in range(len(indices) - 1):
                 trozo = ln_s[indices[idx]:indices[idx + 1]].strip(" ;,-")
                 if trozo:
@@ -421,7 +419,7 @@ def _separar_labs_y_texto_general(texto, fecha_por_defecto):
         return [], ""
 
     patron_lab_fecha = re.compile(
-        r'^\s*(?:lab(?:oratorio)?s?\s*[:\-]?\s*)?(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b',
+        r'^\s*lab(?:oratorio)?s?\s*[:\-]?\s*(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b',
         re.IGNORECASE
     )
 
@@ -431,15 +429,14 @@ def _separar_labs_y_texto_general(texto, fecha_por_defecto):
     actual_lineas = []
 
     for ln in lineas_expandidas:
-        es_lab_explicito = bool(re.match(r'^\s*lab(?:oratorio)?s?\s*[:\-]?\s*\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b', ln, re.IGNORECASE))
         m = patron_lab_fecha.match(ln)
-        if m and (es_lab_explicito or len(fechas_en_ln := list(re.finditer(r'\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b', texto_base))) >= 2):
+        if m:
             if actual_fecha is not None:
                 bloques_lab.append((actual_fecha, "\n".join(actual_lineas).strip()))
             actual_fecha = _normalizar_fecha_corta(m)
             actual_lineas = [ln]
         elif actual_fecha is not None:
-            if ln.lower().startswith(("plan", "indicacion", "conducta", "tto", "tratamiento")):
+            if re.match(r'^(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\b', ln) or ln.lower().startswith(("plan", "indicacion", "conducta")):
                 bloques_lab.append((actual_fecha, "\n".join(actual_lineas).strip()))
                 actual_fecha = None
                 actual_lineas = []
@@ -1271,6 +1268,7 @@ def patient_detail(id):
         uso_ia=uso_ia
     )
 
+# --- RUTA PARA SUBIR Y PREVISUALIZAR ARCHIVO WORD (.docx) O PDF (.pdf) ---
 @app.route('/patient/import_docx/<int:patient_id>', methods=['GET', 'POST'])
 @login_required
 def import_docx(patient_id):
