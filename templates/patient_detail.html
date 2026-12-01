@@ -625,10 +625,10 @@ function limpiarOtrosLabsRepetidos() {
             limpio = limpio.replace(regex, '');
         });
         limpio = limpio
-            .split(',')
-            .map((parte) => parte.replace(/^[\s;:-]+|[\s;:-]+$/g, '').trim())
-            .filter(Boolean)
-            .join(', ');
+            .replace(/\s{2,}/g, ' ')
+            .replace(/\s*,\s*,/g, ', ')
+            .replace(/^[\s,;-]+|[\s,;-]+$/g, '')
+            .trim();
         celda.textContent = limpio || '-';
     });
 }
