@@ -749,9 +749,9 @@ function leerVistas(key){
   var v=parseInt(lget(key,false)||lget(key,true)||'0',10);
   return isNaN(v)?0:v;
 }
-function guardarVista(key, enLocal){
+function guardarVista(key){
   var actualVistas=leerVistas(key)+1;
-  lset(key,String(actualVistas),!enLocal);
+  lset(key,String(actualVistas),false);
 }
 
 function iniciar(o){
@@ -771,8 +771,8 @@ function iniciar(o){
   var d=deco(cfg,ver);
   actual={deco:d,cfg:merged,key:key};
   if(ver){
-    intro(cfg,function(abierta){
-      guardarVista(key,abierta);
+    intro(cfg,function(){
+      guardarVista(key);
       d.mostrarSanta();
     });
   }
@@ -801,7 +801,7 @@ window.Navidad={iniciar:iniciar,reiniciar:reiniciar,quitar:quitar,concentracion:
     usuario: "{% if session.get('username') == 'alejandra.muller' %}Dra. Alejandra Müller{% elif session.get('user_name') %}{{ session.get('user_name') }}{% else %}Dra. Alejandra Müller{% endif %}",
     empresa: 'Medysis PY',
     producto: 'Metabolisys',
-    maxVistas: 3, // se mostrará hasta 3 veces mientras verificás en su perfil
+    maxVistas: 1,
     logoSello: '',
     logoMarca: ''
   });
