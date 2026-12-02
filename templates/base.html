@@ -62,5 +62,749 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+<!-- ===== INICIO ANIMACIÓN NAVIDEÑA: copia desde aquí hasta el final del script ===== -->
+<script>
+(function () {
+'use strict';
+
+var D = {
+  usuarioId: 'anonimo',
+  usuario: '',
+  empresa: 'Medysis PY',
+  producto: 'Metabolisys',
+  logoSello: '',
+  logoMarca: '',
+  franjaSuperior: true,
+  estrellaTitulo: true,
+  titulo: '¡Feliz Navidad!',
+  tituloAnoNuevo: '¡Feliz Año Nuevo 2027!',
+  saludo: '',
+  mensaje: [
+    'En {empresa} queremos agradecerle su dedicación, su compromiso y el cuidado que brinda cada día a sus pacientes. Su trabajo hace una diferencia real en la vida de muchas familias.',
+    'Que esta Navidad le traiga paz, salud y tiempo junto a quienes más ama, y que el próximo año llegue con nuevos logros y mucha alegría.',
+    'Gracias por ser parte de la familia {empresa} y por confiar en {producto}.'
+  ],
+  mensajeAnoNuevo: [
+    'En {empresa} celebramos el cierre de un año de trabajo compartido y le agradecemos su compromiso constante con cada paciente.',
+    'Que este 2027 traiga salud, bienestar y grandes proyectos cumplidos para usted y su equipo.',
+    '¡Por un excelente 2027 junto a {empresa} y {producto}!'
+  ],
+  firma: 'Con aprecio, el equipo de {empresa}',
+  esquina: 'derecha',
+  luces: true,
+  nieve: true,
+  destellos: true,
+  renos: true,
+  salidaTrineo: true,
+  concentracionAuto: true,
+  cuentaRegresiva: true,
+  fuegosArtificiales: true,
+  temporadaForzada: null,
+  desde: '2026-12-01',
+  hasta: '2027-01-06',
+  forzarFechas: false,
+  forzarIntro: false,
+  maxVistas: 1,
+  apagado: false,
+  zIndex: 9000
+};
+
+var CSS = `
+.nv-franja-top{position:fixed;top:0;left:0;right:0;height:4px;pointer-events:none;z-index:calc(var(--nv-z) + 1);
+  background:linear-gradient(90deg,#c81e1e 0%,#dc2626 50%,#15803d 50%,#16a34a 100%);
+  box-shadow:0 1px 6px rgba(0,0,0,.35);transition:opacity .35s}
+
+.nv-insignia-marca{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;
+  background:rgba(17,24,39,.9);border:1px solid rgba(220,38,38,.55);color:#f8fafc;
+  font:600 11px system-ui,sans-serif;pointer-events:none;transition:opacity .35s;vertical-align:middle}
+.nv-insignia-marca.nv-fixed{position:fixed;top:9px;right:150px;z-index:calc(var(--nv-z) + 1)}
+.nv-insignia-marca.nv-inline{margin-left:auto;margin-right:14px}
+.nv-insignia-marca img{height:18px;width:auto;max-width:54px;object-fit:contain;border-radius:3px;background:#fff;padding:1px}
+.nv-insignia-gorro{width:14px;height:12px;flex:0 0 auto}
+
+.nv-luces{position:fixed;top:4px;left:0;width:100%;height:34px;pointer-events:none;z-index:var(--nv-z);transition:opacity .35s}
+.nv-luces svg{width:100%;height:100%;display:block;overflow:visible}
+.nv-b{transform-box:fill-box;transform-origin:50% 0;animation:nv-brilla 2.4s ease-in-out infinite,nv-bal 2.4s ease-in-out infinite;animation-delay:var(--dl,0s)}
+@keyframes nv-brilla{0%,100%{opacity:1}50%{opacity:.3}}
+@keyframes nv-bal{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}
+
+.nv-nieve{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:calc(var(--nv-z) - 1);transition:opacity .35s}
+
+.nv-esq{position:fixed;bottom:-34px;width:clamp(96px,9vw,132px);pointer-events:none;z-index:var(--nv-z);transition:opacity .35s,transform .35s}
+.nv-esq.der{right:14px}.nv-esq.izq{left:14px}
+.nv-esq.nv-espera{opacity:0;transform:translateY(120%)}
+.nv-esq:not(.nv-espera){animation:nv-sube .9s cubic-bezier(.2,1.3,.4,1) both}
+@keyframes nv-sube{from{transform:translateY(115%)}to{transform:none}}
+.nv-esq .nv-sv{animation:nv-flota 3s ease-in-out infinite}
+@keyframes nv-flota{50%{transform:translateY(-4px)}}
+.nv-wave{transform-origin:114px 98px;animation:nv-saluda 1s ease-in-out infinite}
+@keyframes nv-saluda{0%,100%{transform:rotate(-14deg)}50%{transform:rotate(14deg)}}
+
+.nv-tog{position:fixed;bottom:8px;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:rgba(20,40,70,.78);cursor:pointer;opacity:.55;z-index:calc(var(--nv-z) + 1);transition:opacity .2s}
+.nv-tog:hover,.nv-tog:focus-visible{opacity:1}
+.nv-tog.der{right:156px}.nv-tog.izq{left:156px}
+.nv-tog svg{width:18px;height:18px;display:block;margin:6px}
+
+.nv-cuenta{position:fixed;bottom:10px;z-index:var(--nv-z);pointer-events:none;
+  padding:5px 11px;border-radius:999px;background:rgba(16,32,56,.82);color:#ffe9a0;
+  border:1px solid rgba(255,233,160,.28);font:600 12px system-ui,sans-serif;letter-spacing:.2px;transition:opacity .35s}
+.nv-cuenta.der{right:194px}.nv-cuenta.izq{left:194px}
+
+html.nv-off .nv-luces,html.nv-off .nv-nieve,html.nv-off .nv-esq,html.nv-off .nv-cuenta,html.nv-off .nv-franja-top,html.nv-off .nv-insignia-marca{opacity:0;visibility:hidden}
+
+html.nv-concentracion .nv-esq,html.nv-concentracion .nv-cuenta{opacity:0;transform:translateY(120%);pointer-events:none}
+html.nv-concentracion .nv-nieve{opacity:.15}
+html.nv-concentracion .nv-luces{opacity:.35}
+
+.nv-fondo{position:fixed;inset:0;z-index:calc(var(--nv-z) + 2);display:flex;align-items:center;justify-content:center;overflow:hidden;
+  background:radial-gradient(ellipse at center,rgba(22,44,86,.78),rgba(7,12,28,.92));backdrop-filter:blur(3px);animation:nv-fade .6s both}
+.nv-fondo.sale{animation:nv-fade .5s reverse both}
+@keyframes nv-fade{from{opacity:0}to{opacity:1}}
+.nv-conf{position:absolute;inset:0;pointer-events:none;z-index:3}
+.nv-omitir{position:absolute;top:14px;right:16px;z-index:4;padding:8px 14px;border:1px solid rgba(255,255,255,.4);border-radius:999px;background:rgba(255,255,255,.1);color:#fff;font:500 14px system-ui,sans-serif;cursor:pointer}
+.nv-omitir:hover{background:rgba(255,255,255,.22)}
+
+.nv-escena{position:relative;width:min(440px,92vw);animation:nv-entra-pausada 5.2s cubic-bezier(.22,.72,.28,1) both;transition:opacity .6s,filter .6s}
+@keyframes nv-entra-pausada{
+  0%{transform:translateX(-92vw) translateY(10px) rotate(-1.5deg);opacity:.85}
+  75%{transform:translateX(10px) translateY(-4px) rotate(.8deg);opacity:1}
+  100%{transform:none;opacity:1}
+}
+.nv-escena svg{width:100%;display:block;overflow:visible}
+
+.nv-camina .nv-sv{animation:nv-paso .58s ease-in-out infinite}
+@keyframes nv-paso{50%{transform:translateY(-8px) rotate(1.4deg)}}
+.nv-pi,.nv-pd{transform-box:fill-box;transform-origin:50% 0}
+.nv-camina .nv-pi{animation:nv-pierna .58s ease-in-out infinite alternate}
+.nv-camina .nv-pd{animation:nv-pierna .58s ease-in-out infinite alternate-reverse}
+@keyframes nv-pierna{from{transform:rotate(-14deg)}to{transform:rotate(14deg)}}
+
+.nv-gift,.nv-tapa{transform-box:fill-box;transform-origin:50% 100%}
+.nv-halo{opacity:0}
+.nv-listo .nv-halo{animation:nv-halo 1.5s ease-in-out infinite}
+@keyframes nv-halo{0%,100%{opacity:.25;transform:scale(.9)}50%{opacity:1;transform:scale(1.12)}}
+.nv-halo{transform-box:fill-box;transform-origin:center}
+.nv-listo .nv-gift{animation:nv-salta 1.35s ease-in-out infinite}
+@keyframes nv-salta{0%,60%,100%{transform:none}25%{transform:translateY(-9px) scale(1.05,.97)}40%{transform:translateY(0) scale(1.03,.96)}}
+
+.nv-regalo{position:absolute;left:56%;top:50%;width:24%;height:34%;border:0;background:transparent;cursor:pointer;border-radius:8px}
+.nv-regalo:focus-visible{outline:3px solid #ffd23f}
+.nv-pista{position:absolute;left:50%;bottom:-48px;transform:translateX(-50%);white-space:nowrap;padding:8px 18px;border-radius:999px;background:rgba(255,255,255,.15);color:#fff;font:600 15px system-ui,sans-serif;opacity:0;transition:opacity .5s}
+.nv-listo .nv-pista{opacity:1;animation:nv-pulso 1.7s ease-in-out infinite}
+@keyframes nv-pulso{50%{transform:translateX(-50%) scale(1.06)}}
+.nv-abierto .nv-pista{opacity:0!important;animation:none}
+
+.nv-luz{position:absolute;left:68%;top:62%;width:520px;height:520px;margin:-260px 0 0 -260px;border-radius:50%;opacity:0;pointer-events:none;
+  background:repeating-conic-gradient(rgba(255,226,140,.65) 0 7deg,transparent 7deg 18deg);
+  -webkit-mask:radial-gradient(circle,#000 0,transparent 68%);mask:radial-gradient(circle,#000 0,transparent 68%)}
+.nv-abierto .nv-luz{animation:nv-luz 4.5s linear forwards}
+@keyframes nv-luz{0%{opacity:0;transform:scale(.2) rotate(0)}15%{opacity:1}100%{opacity:.85;transform:scale(1) rotate(120deg)}}
+.nv-abierto .nv-tapa{animation:nv-tapa .95s ease-in forwards}
+@keyframes nv-tapa{40%{transform:translateY(-30px) rotate(-8deg)}100%{transform:translateY(-230px) rotate(-35deg);opacity:0}}
+.nv-fondo.carta .nv-escena{opacity:.18;filter:blur(3px)}
+
+.nv-sobre-wrap{position:absolute;left:50%;top:50%;z-index:5;width:min(460px,90vw);transform:translate(-50%,-42%) scale(.75);
+  opacity:0;pointer-events:none;transition:opacity .45s,transform .65s cubic-bezier(.2,1.15,.3,1)}
+.nv-sobre-wrap.ver{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+.nv-sobre-wrap.desplegado{opacity:0;transform:translate(-50%,-58%) scale(.95);pointer-events:none}
+
+.nv-sobre{position:relative;width:100%;aspect-ratio:16/10;background:linear-gradient(165deg,#f7eed7,#e6d4ad);
+  border-radius:12px;box-shadow:0 24px 55px rgba(0,0,0,.55),inset 0 0 0 1px rgba(145,105,40,.35);overflow:visible;cursor:pointer}
+.nv-sobre-solapa{position:absolute;inset:0;background:linear-gradient(180deg,#e9d6ae,#d5be8f);
+  clip-path:polygon(0 0,100% 0,50% 56%);transform-origin:50% 0;transition:transform .75s cubic-bezier(.25,.85,.25,1);z-index:2}
+.nv-sobre-wrap.abriendo .nv-sobre-solapa{transform:rotateX(175deg);z-index:0}
+.nv-sobre-bolsillo{position:absolute;inset:0;background:linear-gradient(15deg,#dec697,#f3e5c5);
+  clip-path:polygon(0 100%,50% 42%,100% 100%);z-index:2}
+.nv-sello-cera{position:absolute;left:50%;top:54%;transform:translate(-50%,-50%);z-index:4;
+  width:92px;height:92px;border-radius:50%;border:0;padding:4px;cursor:pointer;
+  background:radial-gradient(circle at 32% 28%,#d93843,#8f1620 72%,#5c0b12);
+  box-shadow:0 8px 18px rgba(0,0,0,.45),inset 0 2px 4px rgba(255,210,190,.45),0 0 0 3px rgba(242,194,48,.5);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;color:#ffe9a0;
+  transition:transform .35s,opacity .35s;overflow:hidden}
+.nv-sello-cera:hover{transform:translate(-50%,-50%) scale(1.06)}
+.nv-sello-cera:focus-visible{outline:3px solid #ffd23f}
+.nv-sobre-wrap.abriendo .nv-sello-cera{transform:translate(-50%,-50%) scale(1.25);opacity:0;pointer-events:none}
+.nv-sello-img{width:54px;height:54px;object-fit:contain;border-radius:50%;background:#fff;padding:3px;box-sizing:border-box}
+.nv-sello-marca{font:700 9.5px system-ui,sans-serif;letter-spacing:.5px;text-transform:uppercase;margin-top:2px}
+.nv-sobre-aviso{margin-top:12px;text-align:center;color:#ffe9a0;font:500 14px system-ui,sans-serif;opacity:.92}
+
+.nv-carta{position:absolute;left:50%;top:50%;z-index:6;width:min(560px,92vw);max-height:88vh;overflow:auto;box-sizing:border-box;
+  transform:translate(-50%,-40%) scale(.75);opacity:0;pointer-events:none;padding:30px 38px 28px;color:#3b2b24;
+  background:linear-gradient(#fffdf6,#f5ecd6);border-top:8px solid #b3202a;border-radius:10px;
+  box-shadow:0 30px 80px rgba(0,0,0,.5),inset 0 0 0 1px rgba(160,120,40,.25);
+  font-family:'Brush Script MT','Segoe Script',Georgia,cursive;transition:opacity .5s,transform .75s cubic-bezier(.2,1.15,.3,1)}
+.nv-carta.ver{pointer-events:auto;opacity:1;transform:translate(-50%,-50%) scale(1)}
+.nv-carta.sale{animation:nv-carta-sale .4s ease-in forwards}
+@keyframes nv-carta-sale{to{opacity:0;transform:translate(-50%,-60%) scale(.85)}}
+.nv-carta:focus{outline:none}
+.nv-carta svg{display:block;margin:0 auto 4px;width:34px;height:34px}
+.nv-carta h2{margin:0 0 16px;text-align:center;font-size:33px;font-weight:700;color:#b3202a}
+.nv-carta p{margin:0 0 13px;font-size:20px;line-height:1.52;opacity:0;transform:translateY(6px);transition:opacity .7s ease,transform .7s ease}
+.nv-carta.ver p.nv-escrito{opacity:1;transform:none}
+.nv-carta .nv-firma{margin-top:20px;text-align:right;font-size:21px;color:#6a4a2c}
+.nv-cerrar{display:block;margin:18px auto 0;padding:11px 30px;border:0;border-radius:999px;background:#b3202a;color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer;transition:background .2s,transform .2s}
+.nv-cerrar:hover{background:#951a23;transform:translateY(-1px)}
+.nv-cerrar:focus-visible{outline:3px solid #1f8a5b;outline-offset:2px}
+
+.nv-reno{position:absolute;bottom:3%;width:60%;pointer-events:none}
+.nv-r1{left:-66%;transform:scale(.92);transform-origin:100% 100%}
+.nv-r2{left:106%;transform-origin:0 100%}
+.nv-rs .nv-cola{transform-origin:24px 46px;animation:nv-cola .7s ease-in-out infinite alternate}
+@keyframes nv-cola{from{transform:rotate(-14deg)}to{transform:rotate(14deg)}}
+.nv-rs .nv-astas{transform-origin:118px 22px;animation:nv-astas 3s ease-in-out infinite}
+@keyframes nv-astas{50%{transform:rotate(4deg)}}
+.nv-rs .nv-brillo{transform-box:fill-box;transform-origin:center;animation:nv-halo 1.3s ease-in-out infinite}
+.nv-pa,.nv-pb{transform-box:fill-box;transform-origin:50% 0}
+.nv-camina .nv-pa{animation:nv-trote .28s ease-in-out infinite alternate}
+.nv-camina .nv-pb{animation:nv-trote .28s ease-in-out infinite alternate-reverse}
+.nv-r2 .nv-pa,.nv-r2 .nv-pb{animation-delay:-.14s}
+@keyframes nv-trote{from{transform:rotate(-22deg)}to{transform:rotate(22deg)}}
+.nv-camina .nv-rs{animation:nv-botar .28s ease-in-out infinite}
+@keyframes nv-botar{50%{transform:translateY(-5px)}}
+.nv-cp{position:absolute;pointer-events:none;opacity:0;filter:drop-shadow(0 0 4px rgba(120,190,255,.95));animation:nv-cp 3.4s ease-in-out infinite;animation-delay:var(--d,0s)}
+.nv-cp svg{width:100%;height:100%;display:block}
+@keyframes nv-cp{0%{opacity:0;transform:translateY(8px) rotate(0) scale(.7)}50%{opacity:.95;transform:translateY(-6px) rotate(90deg) scale(1)}100%{opacity:0;transform:translateY(-18px) rotate(180deg) scale(.7)}}
+
+.nv-trineo-capa{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:calc(var(--nv-z) + 3)}
+.nv-trineo-vuelo{position:absolute;top:24%;left:-340px;width:min(360px,78vw);animation:nv-vuela-trineo-pausado 3.6s cubic-bezier(.22,.72,.28,1) forwards}
+@keyframes nv-vuela-trineo-pausado{
+  0%{transform:translateX(0) translateY(10px) rotate(-2deg);opacity:.9}
+  50%{transform:translateX(55vw) translateY(-12px) rotate(1.5deg);opacity:1}
+  100%{transform:translateX(125vw) translateY(-24px) rotate(-1deg);opacity:0}
+}
+.nv-trineo-vuelo .nv-pa,.nv-trineo-vuelo .nv-pb{animation:nv-trote .28s ease-in-out infinite alternate}
+.nv-trineo-vuelo .nv-pb{animation-direction:alternate-reverse}
+.nv-estela-trineo{position:absolute;top:56%;right:86%;width:240px;height:18px;border-radius:999px;filter:blur(2px);
+  background:linear-gradient(90deg,rgba(255,226,140,0),rgba(255,212,59,.55),rgba(255,255,255,.92))}
+
+@media (max-width:720px){.nv-reno{width:46%}.nv-r1{left:-52%}.nv-insignia-marca,.nv-cuenta{display:none}}
+@media (prefers-reduced-motion:reduce){
+  .nv-cp{animation:none;opacity:.6}.nv-rs .nv-cola,.nv-rs .nv-astas,.nv-rs .nv-brillo,.nv-camina .nv-pa,.nv-camina .nv-pb,.nv-camina .nv-rs{animation:none}
+  .nv-escena{animation-duration:.01s}.nv-camina .nv-sv,.nv-camina .nv-pi,.nv-camina .nv-pd,.nv-wave,.nv-b,.nv-esq .nv-sv,.nv-listo .nv-gift,.nv-trineo-vuelo{animation:none}
+}
+`;
+
+function $(h){var d=document.createElement('div');d.innerHTML=h.trim();return d.firstChild;}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+var rm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function lget(k,s){try{return (s?sessionStorage:localStorage).getItem(k);}catch(e){return null;}}
+function lset(k,v,s){try{(s?sessionStorage:localStorage).setItem(k,v);}catch(e){}}
+
+function resolverTemporada(cfg){
+  if(cfg.temporadaForzada==='navidad'||cfg.temporadaForzada==='anonuevo')return cfg.temporadaForzada;
+  var now=new Date();
+  var m=now.getMonth()+1;
+  var d=now.getDate();
+  if(m===12 && d>=1 && d<=25)return 'navidad';
+  if((m===12 && d>=26)||(m===1 && d<=6))return 'anonuevo';
+  return 'navidad';
+}
+
+function textoCuentaRegresiva(modo){
+  var now=new Date();
+  var yr=now.getFullYear();
+  var target = modo==='anonuevo'
+    ? new Date(now.getMonth()===11 ? yr+1 : yr, 0, 1, 0, 0, 0)
+    : new Date(yr, 11, 25, 0, 0, 0);
+  var diff=target.getTime()-now.getTime();
+  if(diff<=0)return modo==='anonuevo'?'¡Año Nuevo 2027!':'¡Feliz Navidad!';
+  var dias=Math.floor(diff/86400000);
+  var horas=Math.floor((diff%86400000)/3600000);
+  return modo==='anonuevo'
+    ? 'Faltan '+dias+'d '+horas+'h para 2027'
+    : 'Faltan '+dias+'d '+horas+'h para Navidad';
+}
+
+function cfgPorTemporada(cfg){
+  var modo=resolverTemporada(cfg);
+  if(modo==='anonuevo'){
+    return Object.assign({},cfg,{
+      _modoTemporada:'anonuevo',
+      titulo:cfg.tituloAnoNuevo||'¡Feliz Año Nuevo 2027!',
+      mensaje:cfg.mensajeAnoNuevo||cfg.mensaje
+    });
+  }
+  return Object.assign({},cfg,{_modoTemporada:'navidad'});
+}
+
+function santa(modo){
+  var lleva = modo==='lleva';
+  var brazos = lleva
+    ? '<path d="M46 98 Q36 130 52 150 M114 98 Q124 130 108 150" class="nv-br"/><circle cx="52" cy="151" r="8.5" fill="#fff"/><circle cx="108" cy="151" r="8.5" fill="#fff"/>'
+    : '<path d="M46 98 Q36 130 42 156" class="nv-br"/><circle cx="42" cy="158" r="8.5" fill="#fff"/><g class="nv-wave"><path d="M114 98 Q134 88 140 60" class="nv-br"/><circle cx="140" cy="53" r="8.5" fill="#fff"/></g>';
+  var regalo = lleva
+    ? '<circle class="nv-halo" cx="80" cy="148" r="72" fill="url(#nvh)"/>'+
+      '<g class="nv-gift"><rect x="54" y="130" width="52" height="40" rx="3" fill="#1f8a5b"/><rect x="76" y="130" width="8" height="40" fill="#f2c230"/>'+
+      '<g class="nv-tapa"><rect x="50" y="119" width="60" height="14" rx="3" fill="#27a36d"/><rect x="76" y="119" width="8" height="14" fill="#f2c230"/>'+
+      '<path d="M80 119C62 98 50 114 68 120ZM80 119C98 98 110 114 92 120Z" fill="#f2c230"/></g></g>'
+    : '';
+  return '<svg class="nv-sv" viewBox="0 0 160 240" aria-hidden="true" focusable="false">'+
+    (lleva?'<defs><radialGradient id="nvh"><stop offset="0" stop-color="#ffe9a0" stop-opacity=".95"/><stop offset="1" stop-color="#ffe9a0" stop-opacity="0"/></radialGradient></defs>':'')+
+    '<style>.nv-br{fill:none;stroke:#c0262b;stroke-width:17;stroke-linecap:round}</style>'+
+    '<g class="nv-pi"><rect x="58" y="160" width="19" height="46" rx="8" fill="#b01e23"/><rect x="53" y="200" width="28" height="17" rx="7" fill="#2a1a14"/></g>'+
+    '<g class="nv-pd"><rect x="83" y="160" width="19" height="46" rx="8" fill="#b01e23"/><rect x="79" y="200" width="28" height="17" rx="7" fill="#2a1a14"/></g>'+
+    '<path d="M44 92 Q80 72 116 92 L124 172 Q80 186 36 172Z" fill="#d42a2f"/>'+
+    '<rect x="34" y="166" width="92" height="14" rx="7" fill="#fff"/>'+
+    '<rect x="37" y="130" width="86" height="12" fill="#2a1a14"/><rect x="71" y="127" width="18" height="18" rx="3" fill="#f2c230"/><rect x="76" y="132" width="8" height="8" rx="1" fill="#2a1a14"/>'+
+    '<circle cx="80" cy="60" r="24" fill="#f3c9a5"/>'+
+    '<circle cx="66" cy="68" r="5" fill="#f0a090" opacity=".55"/><circle cx="94" cy="68" r="5" fill="#f0a090" opacity=".55"/>'+
+    '<circle cx="71" cy="57" r="2.4" fill="#20242a"/><circle cx="89" cy="57" r="2.4" fill="#20242a"/>'+
+    '<circle cx="80" cy="65" r="5" fill="#ec9a85"/>'+
+    '<path d="M57 60 Q54 112 80 116 Q106 112 103 60 Q92 74 80 72 Q68 74 57 60Z" fill="#fff"/>'+
+    '<ellipse cx="80" cy="83" rx="5" ry="3" fill="#8a2a2a"/>'+
+    '<path d="M80 71 Q66 66 61 76 Q70 83 80 75 Q90 83 99 76 Q94 66 80 71Z" fill="#fff" stroke="#dfe5ec"/>'+
+    '<path d="M54 44 C54 18 78 4 104 14 C96 18 100 34 108 44Z" fill="#d42a2f"/>'+
+    '<rect x="50" y="40" width="62" height="14" rx="7" fill="#fff"/><circle cx="106" cy="14" r="8" fill="#fff"/>'+
+    regalo + brazos + '</svg>';
+}
+
+function reno(n){
+  var id='nvn'+n;
+  return '<svg class="nv-rs" viewBox="0 -10 150 120" aria-hidden="true" focusable="false">'+
+    '<defs><radialGradient id="'+id+'"><stop offset="0" stop-color="#ff5a4a" stop-opacity=".95"/><stop offset="1" stop-color="#ff2a2a" stop-opacity="0"/></radialGradient></defs>'+
+    '<g class="nv-cola"><path d="M24 44Q10 38 12 52Q22 54 26 50Z" fill="#fff"/></g>'+
+    '<g class="nv-pb"><rect x="44" y="62" width="8" height="34" rx="4" fill="#6f4d31"/><rect x="43" y="92" width="10" height="8" rx="3" fill="#2f211a"/></g>'+
+    '<g class="nv-pa"><rect x="96" y="62" width="8" height="34" rx="4" fill="#6f4d31"/><rect x="95" y="92" width="10" height="8" rx="3" fill="#2f211a"/></g>'+
+    '<ellipse cx="62" cy="56" rx="42" ry="22" fill="#9a7048"/><ellipse cx="62" cy="68" rx="32" ry="9" fill="#c19a6b" opacity=".6"/>'+
+    '<g class="nv-pa"><rect x="30" y="62" width="8" height="34" rx="4" fill="#8f6a46"/><rect x="29" y="92" width="10" height="8" rx="3" fill="#2f211a"/></g>'+
+    '<g class="nv-pb"><rect x="82" y="62" width="8" height="34" rx="4" fill="#8f6a46"/><rect x="81" y="92" width="10" height="8" rx="3" fill="#2f211a"/></g>'+
+    '<path d="M90 46Q102 28 112 22L124 34Q110 50 100 70Z" fill="#9a7048"/>'+
+    '<path d="M98 52Q104 60 100 70Q92 66 92 58Z" fill="#fff" opacity=".9"/>'+
+    '<path d="M90 46Q98 62 92 74" fill="none" stroke="#c0262b" stroke-width="4"/><circle cx="92" cy="75" r="4" fill="#f2c230"/>'+
+    '<path d="M113 25Q104 17 109 12Q118 14 118 24Z" fill="#8a6240"/>'+
+    '<ellipse cx="124" cy="31" rx="13" ry="10" transform="rotate(22 124 31)" fill="#9a7048"/>'+
+    '<ellipse cx="134" cy="38" rx="7.5" ry="6" fill="#c19a6b"/>'+
+    '<circle class="nv-brillo" cx="139" cy="38" r="13" fill="url(#'+id+')"/>'+
+    '<circle cx="139" cy="38" r="4.4" fill="#ff2a2a"/><circle cx="140.4" cy="36.6" r="1.2" fill="#ffd0c8"/>'+
+    '<circle cx="128" cy="29" r="1.9" fill="#20242a"/>'+
+    '<g class="nv-astas" fill="none" stroke="#e6d5b0" stroke-width="3" stroke-linecap="round"><path d="M117 22Q112 4 122 -6M119 10Q127 6 129 -2M115 13Q108 10 107 3M121 23Q128 8 140 6M132 12Q134 4 140 0"/></g>'+
+    '</svg>';
+}
+
+function trineoVueloSVG(){
+  return '<div class="nv-trineo-vuelo">'+
+    '<div class="nv-estela-trineo"></div>'+
+    '<svg viewBox="0 0 360 150" aria-hidden="true" focusable="false">'+
+      '<g transform="translate(8, 36) scale(0.72)">'+reno(1)+'</g>'+
+      '<g transform="translate(86, 42) scale(0.68)">'+reno(2)+'</g>'+
+      '<line x1="72" y1="74" x2="178" y2="96" stroke="#f2c230" stroke-width="2.2" stroke-dasharray="4 3"/>'+
+      '<g transform="translate(174, 24) scale(0.46)">'+santa('saluda')+'</g>'+
+      '<path d="M168 106 L256 106 L246 126 L178 126 Z" fill="#b01e23"/>'+
+      '<path d="M162 130 L264 130 Q274 130 276 120" fill="none" stroke="#f2c230" stroke-width="4" stroke-linecap="round"/>'+
+    '</svg>'+
+  '</div>';
+}
+
+function reproducirSalidaTrineo(alTerminar){
+  if(rm){alTerminar();return;}
+  var capa=$('<div class="nv-trineo-capa" aria-hidden="true">'+trineoVueloSVG()+copos([['10%','32%',0,16],['22%','42%',.2,14],['35%','28%',.4,18],['48%','38%',.6,15],['60%','30%',.8,16]])+'</div>');
+  document.body.appendChild(capa);
+  var vuelo=capa.querySelector('.nv-trineo-vuelo');
+  var listo=false;
+  function fin(){
+    if(listo)return;listo=true;
+    capa.remove();
+    alTerminar();
+  }
+  vuelo.addEventListener('animationend',fin);
+  setTimeout(fin,3800);
+}
+
+var CP='<svg viewBox="-10 -10 20 20"><g stroke="#e8f4ff" stroke-width="1.7" stroke-linecap="round"><path d="M0-9V9M-8-4.5L8 4.5M-8 4.5L8-4.5"/></g></svg>';
+function copos(pos){
+  return pos.map(function(p){
+    return '<i class="nv-cp" style="left:'+p[0]+';top:'+p[1]+';--d:'+p[2]+'s;width:'+p[3]+'px;height:'+p[3]+'px">'+CP+'</i>';
+  }).join('');
+}
+
+function luces(){
+  var el=$('<div class="nv-luces" aria-hidden="true"></div>'), t;
+  function dibuja(){
+    var w=innerWidth,n=Math.max(8,Math.round(w/44)),s=w/n,col=['#ff3b3b','#ffd23f','#2ecc71','#3da5ff'],d='M0 2',b='';
+    for(var i=0;i<n;i++){
+      var x=i*s,c=col[i%4];
+      d+='Q'+(x+s/2)+' 24 '+(x+s)+' 2';
+      b+='<g class="nv-b" style="--dl:'+(i%2?'-1.2s':'0s')+';filter:drop-shadow(0 0 5px '+c+')"><rect x="'+(x+s/2-2.5)+'" y="10" width="5" height="5" rx="1" fill="#2b2b2b"/><ellipse cx="'+(x+s/2)+'" cy="20" rx="4.6" ry="6.4" fill="'+c+'"/></g>';
+    }
+    el.innerHTML='<svg viewBox="0 0 '+w+' 34" preserveAspectRatio="none"><path d="'+d+'" fill="none" stroke="#1d3b2a" stroke-width="2"/>'+b+'</svg>';
+  }
+  function re(){clearTimeout(t);t=setTimeout(dibuja,150);}
+  dibuja();addEventListener('resize',re);
+  el._stop=function(){removeEventListener('resize',re);};
+  return el;
+}
+
+function nieve(conNieve,conDest,conFuegos){
+  var c=document.createElement('canvas'),x=c.getContext('2d'),W,H,f=[],st=[],fuegos=[],raf=0,pausado=false,tick=0;
+  c.className='nv-nieve';c.setAttribute('aria-hidden','true');
+  var palFuegos=['#ffd23f','#74c0fc','#ff8fab','#b2f2bb','#fff3bf'];
+  function size(){W=c.width=innerWidth;H=c.height=innerHeight;}
+  size();addEventListener('resize',size);
+  if(conNieve)for(var i=0;i<55;i++)f.push({x:Math.random()*W,y:Math.random()*H,r:1.5+Math.random()*2.5,v:.4+Math.random()*.9,d:Math.random()*6.28,s:.3+Math.random()*.6});
+  if(conDest)for(var j=0;j<20;j++)st.push({x:Math.random()*W,y:Math.random()*H,s:3+Math.random()*4.5,ph:Math.random()*6.28,v:.1+Math.random()*.2,c:j%3?'#ffd86b':'#bfe3ff'});
+  function lanzarFuego(){
+    var cx=(0.18+Math.random()*0.64)*W;
+    var cy=(0.14+Math.random()*0.32)*H;
+    var col=palFuegos[Math.floor(Math.random()*palFuegos.length)];
+    for(var k=0;k<20;k++){
+      var ang=(Math.PI*2*k)/20;
+      var spd=1.1+Math.random()*2.1;
+      fuegos.push({x:cx,y:cy,vx:Math.cos(ang)*spd,vy:Math.sin(ang)*spd,a:0.85,col:col});
+    }
+  }
+  function estrella(q,t){
+    var a=.25+.5*(.5+.5*Math.sin(t*.002+q.ph)),s=q.s*(.7+.3*a);
+    x.save();x.globalAlpha=a;x.translate(q.x,q.y);x.fillStyle=q.c;x.shadowColor=q.c;x.shadowBlur=8;
+    x.beginPath();x.moveTo(0,-s);x.quadraticCurveTo(0,0,s,0);x.quadraticCurveTo(0,0,0,s);x.quadraticCurveTo(0,0,-s,0);x.quadraticCurveTo(0,0,0,-s);x.fill();x.restore();
+  }
+  function paso(t){
+    tick++;
+    x.clearRect(0,0,W,H);
+    if(conFuegos && !pausado && tick%115===0 && fuegos.length<80)lanzarFuego();
+    for(var idx=fuegos.length-1;idx>=0;idx--){
+      var fw=fuegos[idx];
+      fw.x+=fw.vx;fw.y+=fw.vy;fw.vy+=0.025;fw.a-=0.012;
+      if(fw.a<=0){fuegos.splice(idx,1);continue;}
+      x.save();x.globalAlpha=Math.max(0,fw.a);x.fillStyle=fw.col;x.shadowColor=fw.col;x.shadowBlur=7;
+      x.beginPath();x.arc(fw.x,fw.y,2.2,0,6.283);x.fill();x.restore();
+    }
+    st.forEach(function(q){
+      if(!pausado){q.y-=q.v;if(q.y<-10){q.y=H+10;q.x=Math.random()*W;}}
+      estrella(q,t||0);
+    });
+    f.forEach(function(p){
+      if(!pausado){p.y+=p.v;p.d+=.01*p.s;p.x+=Math.sin(p.d)*.6;if(p.y>H+5){p.y=-5;p.x=Math.random()*W;}}
+      x.beginPath();x.arc(p.x,p.y,p.r,0,6.283);x.fillStyle='rgba(255,255,255,.92)';x.shadowColor='rgba(60,100,160,.55)';x.shadowBlur=3;x.fill();
+    });
+    raf=requestAnimationFrame(paso);
+  }
+  function vis(){cancelAnimationFrame(raf);if(!document.hidden)paso(performance.now());}
+  document.addEventListener('visibilitychange',vis);paso(0);
+  c._setPausado=function(v){pausado=!!v;};
+  c._stop=function(){cancelAnimationFrame(raf);removeEventListener('resize',size);document.removeEventListener('visibilitychange',vis);};
+  return c;
+}
+
+function confeti(cv,ox,oy){
+  if(rm)return;
+  var x=cv.getContext('2d'),col=['#e63946','#ffd23f','#2ecc71','#3da5ff','#fff','#ff8fab'],p=[];
+  cv.width=innerWidth;cv.height=innerHeight;
+  for(var i=0;i<130;i++){var a=-Math.PI/2+(Math.random()-.5)*2.2,v=6+Math.random()*10;
+    p.push({x:ox,y:oy,vx:Math.cos(a)*v,vy:Math.sin(a)*v,w:6+Math.random()*6,h:4+Math.random()*5,r:Math.random()*6,vr:(Math.random()-.5)*.4,c:col[i%6]});}
+  (function f(){
+    x.clearRect(0,0,cv.width,cv.height);var vivos=0;
+    p.forEach(function(q){q.vy+=.22;q.vx*=.99;q.x+=q.vx;q.y+=q.vy;q.r+=q.vr;
+      if(q.y<cv.height+20){vivos++;x.save();x.translate(q.x,q.y);x.rotate(q.r);x.fillStyle=q.c;x.fillRect(-q.w/2,-q.h/2,q.w,q.h);x.restore();}});
+    if(vivos&&cv.isConnected)requestAnimationFrame(f);
+  })();
+}
+
+function sobreHTML(cfg){
+  var marca = esc(cfg.empresa || 'Medysis PY');
+  var emblema = cfg.logoSello
+    ? '<img class="nv-sello-img" src="'+esc(cfg.logoSello)+'" alt="'+marca+'" onerror="this.style.display=\'none\'">'
+    : '<svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true">'+
+        '<circle cx="14" cy="14" r="11" fill="none" stroke="#ffe9a0" stroke-width="1.6" stroke-dasharray="2.5 2"/>'+
+        '<path d="M14 7V21M7 14H21" stroke="#ffe9a0" stroke-width="2.4" stroke-linecap="round"/>'+
+      '</svg>';
+  return '<div class="nv-sobre-wrap" aria-hidden="true">'+
+    '<div class="nv-sobre" role="button" tabindex="0" aria-label="Abrir sobre sellado">'+
+      '<div class="nv-sobre-solapa"></div>'+
+      '<div class="nv-sobre-bolsillo"></div>'+
+      '<button class="nv-sello-cera" type="button" aria-label="Romper sello de cera y desplegar carta">'+
+        emblema+
+        '<span class="nv-sello-marca">'+marca+'</span>'+
+      '</button>'+
+    '</div>'+
+    '<div class="nv-sobre-aviso">Tocá el sello de cera para desplegar el sobre</div>'+
+  '</div>';
+}
+
+function cartaHTML(cfg){
+  function rep(s){return esc(s).replace(/\{empresa\}/g,esc(cfg.empresa)).replace(/\{usuario\}/g,esc(cfg.usuario)).replace(/\{producto\}/g,esc(cfg.producto));}
+  var ps=[cfg.saludo||(cfg.usuario?'Estimada {usuario}:':'Estimado equipo médico:')].concat(cfg.mensaje);
+  return '<article class="nv-carta" tabindex="-1">'+
+    '<svg viewBox="-20 -20 40 40" aria-hidden="true"><g stroke="#c9a227" stroke-width="2.6" stroke-linecap="round"><path d="M0-16V16M-14-8L14 8M-14 8L14-8"/></g></svg>'+
+    '<h2 id="nv-t">'+rep(cfg.titulo)+'</h2>'+
+    ps.map(function(p){return '<p>'+rep(p)+'</p>';}).join('')+
+    '<p class="nv-firma">'+rep(cfg.firma)+'</p>'+
+    '<button class="nv-cerrar" type="button">Cerrar y continuar</button></article>';
+}
+
+function intro(cfg, fin){
+  var previo=document.activeElement;
+  var f=$('<div class="nv-fondo" role="dialog" aria-modal="true" aria-labelledby="nv-t">'+
+    '<canvas class="nv-conf"></canvas>'+
+    '<button class="nv-omitir" type="button">Omitir</button>'+
+    '<div class="nv-escena nv-camina"><div class="nv-luz"></div>'+santa('lleva')+
+    (cfg.renos?'<div class="nv-reno nv-r1">'+reno(1)+'</div><div class="nv-reno nv-r2">'+reno(2)+'</div>':'')+
+    copos([['-8%','8%',0,16],['92%','14%',.7,20],['14%','-2%',1.4,14],['104%','56%',2,16],['-12%','52%',2.6,18],['60%','-7%',1.1,14]])+
+    '<button class="nv-regalo" type="button" aria-label="Abrir el regalo"></button>'+
+    '<div class="nv-pista">Toca el regalo para abrirlo</div></div>'+
+    sobreHTML(cfg)+cartaHTML(cfg)+'</div>');
+  document.body.appendChild(f);
+  var escena=f.querySelector('.nv-escena'),btn=f.querySelector('.nv-regalo'),
+      sobreWrap=f.querySelector('.nv-sobre-wrap'),sobreEl=f.querySelector('.nv-sobre'),selloBtn=f.querySelector('.nv-sello-cera'),
+      ca=f.querySelector('.nv-carta'),regaloAbierto=false,cartaMostrada=false,saliendo=false;
+
+  escena.addEventListener('animationend',function(e){
+    if(e.animationName==='nv-entra-pausada'){
+      escena.classList.remove('nv-camina');
+      escena.classList.add('nv-listo');
+      btn.focus({preventScroll:true});
+    }
+  });
+
+  function revelarEscritura(){
+    var lineas=ca.querySelectorAll('p');
+    lineas.forEach(function(p,i){
+      setTimeout(function(){p.classList.add('nv-escrito');},rm?0:(320+i*650));
+    });
+  }
+
+  function desplegarCarta(){
+    if(cartaMostrada)return;cartaMostrada=true;
+    sobreWrap.classList.add('abriendo');
+    setTimeout(function(){
+      sobreWrap.classList.add('desplegado');
+      f.classList.add('carta');
+      ca.classList.add('ver');
+      ca.focus({preventScroll:true});
+      revelarEscritura();
+    },rm?0:650);
+  }
+
+  function abrir(){
+    if(regaloAbierto)return;regaloAbierto=true;btn.disabled=true;f.classList.add('abierto');
+    var r=escena.getBoundingClientRect();
+    confeti(f.querySelector('.nv-conf'),r.left+r.width/2,r.top+r.height*.62);
+    setTimeout(function(){
+      sobreWrap.setAttribute('aria-hidden','false');
+      sobreWrap.classList.add('ver');
+      selloBtn.focus({preventScroll:true});
+    },rm?0:850);
+  }
+
+  function cerrar(){
+    if(saliendo)return;saliendo=true;
+    f.classList.add('sale');if(cartaMostrada)ca.classList.add('sale');
+    document.removeEventListener('keydown',tecla);
+    setTimeout(function(){
+      f.remove();
+      if(previo&&previo.focus)try{previo.focus({preventScroll:true});}catch(e){}
+      if(cfg.salidaTrineo){
+        reproducirSalidaTrineo(function(){fin(cartaMostrada);});
+      }else{
+        fin(cartaMostrada);
+      }
+    },500);
+  }
+
+  function tecla(e){
+    if(e.key==='Escape')cerrar();
+    if(e.key==='Tab'){var q=f.querySelectorAll('button:not([disabled])');if(!q.length)return;
+      var a=q[0],z=q[q.length-1];
+      if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus();}
+      else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus();}}
+  }
+  document.addEventListener('keydown',tecla);
+  btn.addEventListener('click',abrir);
+  selloBtn.addEventListener('click',function(ev){ev.stopPropagation();desplegarCarta();});
+  sobreEl.addEventListener('click',desplegarCarta);
+  f.querySelector('.nv-omitir').addEventListener('click',cerrar);
+  f.querySelector('.nv-cerrar').addEventListener('click',cerrar);
+  f._cancel=function(){document.removeEventListener('keydown',tecla);};
+}
+
+function esCampoClinico(el){
+  if(!el||!el.closest)return false;
+  return !!el.closest('input, textarea, select, [contenteditable="true"], form, [data-ficha], [data-paciente]');
+}
+
+function gorroMiniSVG(){
+  return '<svg class="nv-insignia-gorro" viewBox="0 0 24 20" aria-hidden="true">'+
+    '<path d="M4 15 C6 5, 16 3, 21 10 L5 15 Z" fill="#dc2626"/>'+
+    '<rect x="3" y="13.5" width="15" height="4" rx="2" fill="#ffffff"/>'+
+    '<circle cx="21.5" cy="10.5" r="2.5" fill="#ffffff"/>'+
+  '</svg>';
+}
+
+function aplicarMarcaUI(cfg){
+  var creados=[];
+  if(cfg.franjaSuperior){
+    var franja=$('<div class="nv-franja-top" aria-hidden="true"></div>');
+    document.body.appendChild(franja);
+    creados.push(franja);
+  }
+  if(cfg.logoMarca){
+    var headerEl=document.querySelector('header, nav');
+    var badge=$('<div class="nv-insignia-marca '+(headerEl?'nv-inline':'nv-fixed')+'" aria-hidden="true">'+
+      gorroMiniSVG()+
+      '<img src="'+esc(cfg.logoMarca)+'" alt="'+esc(cfg.empresa)+'" onerror="this.style.display=\'none\'">'+
+      '<span>'+esc(cfg.empresa)+'</span>'+
+    '</div>');
+    if(headerEl && headerEl.children.length>1){
+      headerEl.insertBefore(badge, headerEl.children[headerEl.children.length-1]);
+    }else if(headerEl){
+      headerEl.appendChild(badge);
+    }else{
+      document.body.appendChild(badge);
+    }
+    creados.push(badge);
+  }
+  var tituloOriginal=document.title;
+  if(cfg.estrellaTitulo && !/★/.test(tituloOriginal)){
+    document.title='★ '+tituloOriginal;
+  }
+  return function limpiarMarcaUI(){
+    creados.forEach(function(el){el.remove();});
+    document.title=tituloOriginal;
+  };
+}
+
+function deco(cfg, espera){
+  var lado=cfg.esquina==='izquierda'?'izq':'der',els=[],nieveEl=null,obs=null,timerCuenta=null;
+  var esAnoNuevo = cfg._modoTemporada==='anonuevo';
+  var limpiarMarca = aplicarMarcaUI(cfg);
+
+  if(cfg.luces){var l=luces();document.body.appendChild(l);els.push(l);}
+  if((cfg.nieve||cfg.destellos||(esAnoNuevo&&cfg.fuegosArtificiales))&&!rm){
+    nieveEl=nieve(cfg.nieve,cfg.destellos,esAnoNuevo&&cfg.fuegosArtificiales);
+    document.body.appendChild(nieveEl);
+    els.push(nieveEl);
+  }
+  var s=$('<div class="nv-esq '+lado+(espera?' nv-espera':'')+'" aria-hidden="true">'+santa('saluda')+copos([['-16%','10%',0,16],['96%','2%',1,14],['-8%','46%',2,12],['102%','38%',2.4,16]])+'</div>');
+  var t=$('<button class="nv-tog '+lado+'" type="button" aria-label="Mostrar u ocultar la decoración navideña" title="Mostrar u ocultar decoración">'+
+    '<svg viewBox="-20 -20 40 40" aria-hidden="true"><g stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M0-16V16M-14-8L14 8M-14 8L14-8"/></g></svg></button>');
+  t.addEventListener('click',function(){
+    var off=document.documentElement.classList.toggle('nv-off');lset('navidad:oculto',off?'1':'0');
+  });
+  document.body.appendChild(s);document.body.appendChild(t);els.push(s,t);
+
+  var badgeCuenta=null;
+  if(cfg.cuentaRegresiva){
+    badgeCuenta=$('<div class="nv-cuenta '+lado+'" aria-hidden="true">'+textoCuentaRegresiva(cfg._modoTemporada)+'</div>');
+    document.body.appendChild(badgeCuenta);
+    els.push(badgeCuenta);
+    timerCuenta=setInterval(function(){
+      if(badgeCuenta)badgeCuenta.textContent=textoCuentaRegresiva(cfg._modoTemporada);
+    },60000);
+  }
+
+  function evaluarConcentracion(){
+    if(!cfg.concentracionAuto)return;
+    var enFichaRuta = /patient|paciente|ficha|consulta|historia/i.test(location.pathname + location.search + location.hash);
+    var campoActivo = esCampoClinico(document.activeElement);
+    var modalAbierto = !!document.querySelector('.modal.show, [role="dialog"]:not(.nv-fondo)[aria-modal="true"]');
+    var activo = enFichaRuta || campoActivo || modalAbierto;
+    document.documentElement.classList.toggle('nv-concentracion', activo);
+    if(nieveEl && nieveEl._setPausado) nieveEl._setPausado(activo);
+  }
+
+  if(cfg.concentracionAuto){
+    document.addEventListener('focusin', evaluarConcentracion, true);
+    document.addEventListener('focusout', function(){ setTimeout(evaluarConcentracion, 60); }, true);
+    window.addEventListener('hashchange', evaluarConcentracion);
+    window.addEventListener('popstate', evaluarConcentracion);
+    if(window.MutationObserver){
+      obs = new MutationObserver(evaluarConcentracion);
+      obs.observe(document.body, {subtree:true, attributes:true, attributeFilter:['class','style','aria-hidden']});
+    }
+    evaluarConcentracion();
+  }
+
+  return {
+    mostrarSanta:function(){s.classList.remove('nv-espera');evaluarConcentracion();},
+    setConcentracion:function(forzar){
+      document.documentElement.classList.toggle('nv-concentracion', !!forzar);
+      if(nieveEl && nieveEl._setPausado) nieveEl._setPausado(!!forzar);
+    },
+    quitar:function(){
+      if(timerCuenta)clearInterval(timerCuenta);
+      if(limpiarMarca)limpiarMarca();
+      document.removeEventListener('focusin', evaluarConcentracion, true);
+      window.removeEventListener('hashchange', evaluarConcentracion);
+      window.removeEventListener('popstate', evaluarConcentracion);
+      if(obs) obs.disconnect();
+      document.documentElement.classList.remove('nv-concentracion');
+      var tr=document.querySelector('.nv-trineo-capa');if(tr)tr.remove();
+      els.forEach(function(e){if(e._stop)e._stop();e.remove();});
+    }
+  };
+}
+
+var actual=null;
+var temporadaOverride=null;
+
+function quitar(){
+  if(actual){actual.deco.quitar();actual=null;}
+  var f=document.querySelector('.nv-fondo');if(f){if(f._cancel)f._cancel();f.remove();}
+  var st=document.getElementById('nv-css');if(st)st.remove();
+  document.documentElement.classList.remove('nv-off');
+}
+function enFechas(c){var t=Date.now();return t>=new Date(c.desde+'T00:00:00').getTime()&&t<=new Date(c.hasta+'T23:59:59').getTime();}
+
+function leerVistas(key){
+  var v=parseInt(lget(key,false)||lget(key,true)||'0',10);
+  return isNaN(v)?0:v;
+}
+function guardarVista(key, enLocal){
+  var actualVistas=leerVistas(key)+1;
+  lset(key,String(actualVistas),!enLocal);
+}
+
+function iniciar(o){
+  var merged=Object.assign({},D,o||{});
+  if(merged.apagado){quitar();return;}
+  if(temporadaOverride!==null)merged.temporadaForzada=temporadaOverride;
+  var cfg=cfgPorTemporada(merged);
+  quitar();
+  if(!cfg.forzarFechas&&!enFechas(cfg))return;
+  var st=document.createElement('style');st.id='nv-css';st.textContent=CSS;document.head.appendChild(st);
+  document.documentElement.style.setProperty('--nv-z',cfg.zIndex);
+  if(lget('navidad:oculto')==='1')document.documentElement.classList.add('nv-off');
+  var key='navidad:'+cfg.desde.slice(0,4)+':'+cfg._modoTemporada+':'+cfg.usuarioId;
+  var limite=Math.max(1,parseInt(cfg.maxVistas||1,10));
+  var vistasActuales=leerVistas(key);
+  var ver=cfg.forzarIntro||(vistasActuales<limite);
+  var d=deco(cfg,ver);
+  actual={deco:d,cfg:merged,key:key};
+  if(ver){
+    intro(cfg,function(abierta){
+      guardarVista(key,abierta);
+      d.mostrarSanta();
+    });
+  }
+}
+function reiniciar(){
+  if(!actual)return;
+  var cfg=actual.cfg;try{localStorage.removeItem(actual.key);sessionStorage.removeItem(actual.key);}catch(e){}
+  iniciar(Object.assign({},cfg,{forzarIntro:true}));
+}
+function concentracion(activa){
+  if(actual && actual.deco && actual.deco.setConcentracion) actual.deco.setConcentracion(activa);
+}
+function setTemporada(modo){
+  temporadaOverride=(modo==='navidad'||modo==='anonuevo')?modo:null;
+  if(actual)iniciar(actual.cfg);
+}
+
+window.Navidad={iniciar:iniciar,reiniciar:reiniciar,quitar:quitar,concentracion:concentracion,setTemporada:setTemporada};
+})();
+</script>
+<!-- ===== FIN ANIMACIÓN NAVIDEÑA ===== -->
+
+<script>
+  Navidad.iniciar({
+    usuarioId: "{{ session.get('username') or session.get('user_id') or 'dra-alejandra-muller' }}",
+    usuario: "{% if session.get('username') == 'alejandra.muller' %}Dra. Alejandra Müller{% elif session.get('user_name') %}{{ session.get('user_name') }}{% else %}Dra. Alejandra Müller{% endif %}",
+    empresa: 'Medysis PY',
+    producto: 'Metabolisys',
+    maxVistas: 3, // se mostrará hasta 3 veces mientras verificás en su perfil
+    logoSello: '',
+    logoMarca: ''
+  });
+</script>
 </body>
 </html>
