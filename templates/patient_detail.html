@@ -160,6 +160,65 @@
             font-size: 0.76rem;
             color: #adb5bd;
         }
+
+        /* Detalle navideño sutil para la ficha de consulta */
+        .nv-ficha-linea {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 2px;
+            pointer-events: none;
+            z-index: 999;
+            background: linear-gradient(90deg, #dc2626 0%, #dc2626 50%, #16a34a 50%, #16a34a 100%);
+            opacity: .8;
+            transition: opacity .25s ease;
+        }
+        .nv-ficha-gorro {
+            width: 15px;
+            height: 13px;
+            margin-left: 5px;
+            vertical-align: -1px;
+            pointer-events: none;
+            transition: opacity .25s ease;
+        }
+        body.nv-foco-ficha .nv-ficha-linea,
+        body.nv-foco-ficha .nv-ficha-gorro {
+            opacity: .22;
+        }
+
+        /* Luces laterales discretas en consulta */
+        .nv-luces-lat {
+            position: fixed;
+            top: 28px;
+            bottom: 24px;
+            width: 24px;
+            pointer-events: none;
+            z-index: 900;
+            opacity: .85;
+            transition: opacity .25s ease;
+            display: none;
+        }
+        .nv-luces-lat.izq { left: 2px; }
+        .nv-luces-lat.der { right: 2px; }
+        @media (min-width: 1560px) {
+            .nv-luces-lat { display: block; }
+        }
+        body.nv-foco-ficha .nv-luces-lat {
+            opacity: .14;
+        }
+        .nv-foco-lat {
+            animation: nv-lat-brillo 2.6s ease-in-out infinite;
+            transform-box: fill-box;
+            transform-origin: center;
+        }
+        @keyframes nv-lat-brillo {
+            0%, 100% { opacity: .95; }
+            50% { opacity: .35; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .nv-foco-lat { animation: none; opacity: .75; }
+        }
     </style>
 </head>
 <body class="py-3">
@@ -731,6 +790,87 @@ document.getElementById('formConsultaRapida').addEventListener('submit', functio
     btn.innerHTML = 'Clasificando y guardando...';
     btn.disabled = true;
 });
+
+/* ===== DETALLE NAVIDEÑO DISCRETO + LUCES LATERALES EN CONSULTA (2026-12-01 a 2027-01-06) ===== */
+(function () {
+    'use strict';
+    const desde = new Date('2026-12-01T00:00:00').getTime();
+    const hasta = new Date('2027-01-06T23:59:59').getTime();
+    const ahora = Date.now();
+    if (ahora < desde || ahora > hasta) return;
+
+    if (!/★/.test(document.title)) {
+        document.title = '★ ' + document.title;
+    }
+
+    const linea = document.createElement('div');
+    linea.className = 'nv-ficha-linea';
+    linea.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(linea);
+
+    const brand = document.querySelector('.brand-title');
+    if (brand && brand.parentElement) {
+        const gorro = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        gorro.setAttribute('viewBox', '0 0 24 20');
+        gorro.setAttribute('aria-hidden', 'true');
+        gorro.classList.add('nv-ficha-gorro');
+        gorro.innerHTML =
+            '<path d="M4 15 C6 5, 16 3, 21 10 L5 15 Z" fill="#dc2626"/>' +
+            '<rect x="3" y="13.5" width="15" height="4" rx="2" fill="#ffffff"/>' +
+            '<circle cx="21.5" cy="10.5" r="2.5" fill="#ffffff"/>';
+        brand.insertAdjacentElement('afterend', gorro);
+    }
+
+    const colores = ['#ff3b3b', '#ffd23f', '#2ecc71', '#3da5ff'];
+    function crearTiraLat(lado) {
+        const cont = document.createElement('div');
+        cont.className = 'nv-luces-lat ' + lado;
+        cont.setAttribute('aria-hidden', 'true');
+
+        const cantidad = 10;
+        const alto = 620;
+        const paso = alto / cantidad;
+        const xCable = lado === 'izq' ? 6 : 18;
+        const xFoco = lado === 'izq' ? 14 : 10;
+        let d = 'M ' + xCable + ' 10';
+        let focos = '';
+
+        for (let i = 0; i < cantidad; i++) {
+            const y = 20 + i * paso;
+            const col = colores[i % colores.length];
+            const curvaX = lado === 'izq' ? 2 : 22;
+            d += ' Q ' + curvaX + ' ' + (y + paso / 2) + ', ' + xCable + ' ' + (y + paso);
+            focos += '<g class="nv-foco-lat" style="animation-delay:' + (i * 0.25) + 's;filter:drop-shadow(0 0 4px ' + col + ')">' +
+                '<line x1="' + xCable + '" y1="' + y + '" x2="' + xFoco + '" y2="' + y + '" stroke="#374151" stroke-width="1.5"/>' +
+                '<ellipse cx="' + xFoco + '" cy="' + y + '" rx="4.5" ry="3.4" fill="' + col + '"/>' +
+                '</g>';
+        }
+
+        cont.innerHTML = '<svg viewBox="0 0 24 ' + alto + '" width="100%" height="100%" preserveAspectRatio="none">' +
+            '<path d="' + d + '" fill="none" stroke="#1f3b2c" stroke-width="1.8"/>' +
+            focos +
+            '</svg>';
+        return cont;
+    }
+
+    document.body.appendChild(crearTiraLat('izq'));
+    document.body.appendChild(crearTiraLat('der'));
+
+    function actualizarFocoFicha() {
+        const activo = document.activeElement;
+        const escribiendo = !!(activo && activo.closest && activo.closest('textarea, input, select, [contenteditable="true"]'));
+        const grabando = !!(typeof dictando !== 'undefined' && dictando);
+        document.body.classList.toggle('nv-foco-ficha', escribiendo || grabando);
+    }
+
+    document.addEventListener('focusin', actualizarFocoFicha, true);
+    document.addEventListener('focusout', function () {
+        setTimeout(actualizarFocoFicha, 50);
+    }, true);
+    document.addEventListener('click', function () {
+        setTimeout(actualizarFocoFicha, 60);
+    }, true);
+})();
 </script>
 </body>
 </html>
