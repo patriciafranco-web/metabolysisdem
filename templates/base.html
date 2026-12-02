@@ -105,7 +105,7 @@ var D = {
   hasta: '2027-01-06',
   forzarFechas: false,
   forzarIntro: false,
-  maxVistas: 1,
+  maxVistas: 3,
   apagado: false,
   zIndex: 9000
 };
@@ -801,7 +801,7 @@ window.Navidad={iniciar:iniciar,reiniciar:reiniciar,quitar:quitar,concentracion:
     usuario: "{% if session.get('username') == 'alejandra.muller' %}Dra. Alejandra Müller{% elif session.get('user_name') %}{{ session.get('user_name') }}{% else %}Dra. Alejandra Müller{% endif %}",
     empresa: 'Medysis PY',
     producto: 'Metabolisys',
-    maxVistas: 1,
+    maxVistas: 3,
     logoSello: '',
     logoMarca: ''
   });
