@@ -161,6 +161,23 @@
             color: #adb5bd;
         }
 
+        /* Pantalla dividida garantizada en escritorio */
+        @media (min-width: 992px) {
+            #consulta > .row {
+                display: flex !important;
+                flex-wrap: nowrap !important;
+                align-items: stretch !important;
+            }
+            #consulta > .row > .col-lg-5 {
+                flex: 0 0 41.666667% !important;
+                max-width: 41.666667% !important;
+            }
+            #consulta > .row > .col-lg-7 {
+                flex: 0 0 58.333333% !important;
+                max-width: 58.333333% !important;
+            }
+        }
+
         /* Detalle navideño sutil para la ficha de consulta */
         .nv-ficha-linea {
             position: fixed;
