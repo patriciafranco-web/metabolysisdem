@@ -213,7 +213,7 @@ Respeta el texto original y las abreviaturas tal como aparecen en la nota.
 
 Reglas de interpretación estricta:
 1. Para valores numéricos devuelve solo el número con punto decimal (ej. 76.25), sin unidades ni símbolos como `%` (por ejemplo, si dice `Ferritina 68%`, pon `68` en `ferritin`). Si hay dos pesos mencionados (ej. uno de evaluación previa y otro "hoy"), toma el peso actual/del día en `weight` y deja el detalle completo en `notes`.
-2. Fechas cortas como `DD.MM.AA` o `DD/MM/AA` (por ejemplo `27.03.26` -> `2026-03-27`, `27.05.26` -> `2026-05-27`, `29.04.26` -> `2026-04-29`): si hay fecha explícita de laboratorio distinta a la consulta, ponla en `lab_date` en formato `YYYY-MM-DD`; si no, `null`.
+2. Fechas cortas como `DD.MM.AA` o `DD/MM/AA` o `DD-MM-AA` (por ejemplo `13.11.25` -> `2025-11-13`, `10.12.25` -> `2025-12-10`, `04.02.26` -> `2026-02-04`, `27.03.26` -> `2026-03-27`): si hay fecha explícita de laboratorio, ponla en `lab_date` en formato `YYYY-MM-DD`; si no, `null`.
 3. `Inbody` / `InBody` / `Eval nutr Inbody`: NO es un estudio de imagen ni va a `otros_estudios`. Es composición corporal / balanza:
   - Si menciona `Inbody` o `InBody`, pon `"InBody"` en `marca_balanza`.
   - El peso de la consulta/día va a `weight` (si hay un peso de evaluación previa como `Eval nutr Inbody 26.03.26: peso 97.4 kg` y otro `Peso hoy 27.03.26: 98.3`, toma el peso del día/consulta en `weight` y conserva todo el detalle en `notes`).
@@ -234,7 +234,9 @@ Reglas de interpretación estricta:
   - `GOT` / `AST` -> `got`; `GPT` / `ALT` -> `gpt`; `FA` / `Fosfatasa alcalina` -> `fa`
   - `Bili tot` / `BT` -> `bili_tot`; `Bili dir` / `BD` -> `bili_dir`; `Bili ind` / `BI` -> `bili_ind`
   - `Urea` -> `urea`; `Creat` / `Creatinina` -> `creatinine`
-  - `TSH` -> `tsh`; `T4` / `FT4` / `T4 libre` -> `t4`; `T3` / `FT3` / `T3 libre` -> `t3`
+  - `TSH` / `Tsh` -> `tsh`
+  - `T4` / `FT4` / `Ft4` / `T4 libre` -> `t4`
+  - `T3` / `FT3` / `Ft3` / `T3 libre` -> `t3`
   - `Anti-TPO` / `Antitpo` / `ATPO`: si viene número, ponlo en `anti_tpo`; si viene texto/cualitativo como `"Neg"` o `"Pos"`, inclúyelo también en `otros_laboratorios`.
   - `Vit D` / `Vitd` / `25-OH Vit D` -> `vit_d`
   - `Vit B12` / `B12` -> `vit_b12`
@@ -242,7 +244,7 @@ Reglas de interpretación estricta:
   - `Ferritina` -> `ferritin`
   - `Ca` / `Calcio` -> `calcium`; `Mg` / `Magnesio` -> `magnesium`; `P` / `Fósforo` -> `phosphorus`; `Cl` / `Cloro` -> `chlorine`
   - `Plaquetas`: si vienen en miles completos (ej. 250000 o 250.000), conviértelo a 10^3/uL (ej. 250); si ya está en cientos (ej. 250), déjalo igual.
-  - `otros_laboratorios`: incluye aquí de forma clara y completa cualquier otro resultado de laboratorio que no tenga columna numérica propia o que sea cualitativo/hormonal/adicional (por ejemplo: `Ac Folico`, `P. Hep Ok`, `Testo total`, `PRL`, `FSH`, `LH`, `E2`, `A4`, `DHEA-S`, etc.), para que NUNCA se pierda nada.
+  - `otros_laboratorios`: incluye aquí de forma clara y completa cualquier otro resultado de laboratorio o aclaración como `"Ok"`, `"Normal"`, `Ac Folico`, `P. Hep Ok`, `Testo total`, `PRL`, `FSH`, `LH`, `E2`, `A4`, `DHEA-S`, etc., para que NUNCA se pierda nada.
   - `Tirze` / tirzepatida / fármacos y dosis -> `medications`
   - Plan, indicaciones, dieta, pedidos -> `indicaciones_tratamiento`
   - Próximo control / retorno (ej. `Control en 1 mes`) -> `proximo_control`
@@ -389,70 +391,76 @@ def _separar_bloques_por_fecha(texto, fecha_por_defecto):
 
 def _separar_labs_y_texto_general(texto, fecha_por_defecto):
     """
-    Separa múltiples bloques de laboratorio por fecha (incluso si vienen 3 o 4 en el mismo renglón)
-    sin cortar planes ni notas clínicas normales.
+    Separa múltiples bloques de laboratorio por fecha (con o sin palabra 'Lab', con '.', '/' o '-',
+    varios en el mismo renglón o en renglones distintos) sin cortar planes ni notas clínicas generales.
     """
-    texto_base = texto or ""
-    texto_preparado = re.sub(
-        r'(?<!^)(?<!\n)\s+(lab(?:oratorio)?s?\s*[:\-]?\s*\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b)',
-        r'\n\1',
-        texto_base,
-        flags=re.IGNORECASE
-    )
-
-    lineas_expandidas = []
-    for ln in texto_preparado.splitlines():
-        ln_s = ln.strip()
-        if not ln_s:
-            continue
-        labs_en_ln = list(re.finditer(r'\blab(?:oratorio)?s?\s*[:\-]?\s*\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b', ln_s, re.IGNORECASE))
-        if len(labs_en_ln) >= 2:
-            indices = [0] + [m.start() for m in labs_en_ln[1:]] + [len(ln_s)]
-            for idx in range(len(indices) - 1):
-                trozo = ln_s[indices[idx]:indices[idx + 1]].strip(" ;,-")
-                if trozo:
-                    lineas_expandidas.append(trozo)
-        else:
-            lineas_expandidas.append(ln_s)
-
-    if not lineas_expandidas:
+    texto_base = (texto or "").strip()
+    if not texto_base:
         return [], ""
 
-    patron_lab_fecha = re.compile(
-        r'^\s*lab(?:oratorio)?s?\s*[:\-]?\s*(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b',
+    # Token de fecha flexible: 13.11.25, 13/11/25, 13-11-2025, etc.
+    fecha_tok = r'(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})'
+    # Marcador de inicio de laboratorio: "Lab 13.11.25:", "Labs 13/11/25 -", o fecha seguida de ":" con términos de lab
+    patron_inicio_lab = re.compile(
+        rf'(?:^|(?<=[\s.;,]))((?:lab(?:oratorio)?s?\s*[:\-]?\s*)?{fecha_tok}\s*:)',
         re.IGNORECASE
     )
 
+    matches = list(patron_inicio_lab.finditer(texto_base))
+    if not matches:
+        return [], ""
+
     bloques_lab = []
     lineas_generales = []
-    actual_fecha = None
-    actual_lineas = []
 
-    for ln in lineas_expandidas:
-        m = patron_lab_fecha.match(ln)
-        if m:
-            if actual_fecha is not None:
-                bloques_lab.append((actual_fecha, "\n".join(actual_lineas).strip()))
-            actual_fecha = _normalizar_fecha_corta(m)
-            actual_lineas = [ln]
-        elif actual_fecha is not None:
-            if re.match(r'^(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\b', ln) or ln.lower().startswith(("plan", "indicacion", "conducta")):
-                bloques_lab.append((actual_fecha, "\n".join(actual_lineas).strip()))
-                actual_fecha = None
-                actual_lineas = []
-                lineas_generales.append(ln)
-            else:
-                actual_lineas.append(ln)
-        else:
-            lineas_generales.append(ln)
+    primer_inicio = matches[0].start()
+    prefijo_general = texto_base[:primer_inicio].strip(" \n;,-")
+    if prefijo_general:
+        lineas_generales.append(prefijo_general)
 
-    if actual_fecha is not None and actual_lineas:
-        bloques_lab.append((actual_fecha, "\n".join(actual_lineas).strip()))
+    for idx, m in enumerate(matches):
+        inicio_bloque = m.start()
+        fin_bloque = matches[idx + 1].start() if idx + 1 < len(matches) else len(texto_base)
+        fragmento = texto_base[inicio_bloque:fin_bloque].strip(" \n;,-")
+        if not fragmento:
+            continue
+
+        # Extraer fecha del match (grupos 2, 3, 4)
+        class _MFecha:
+            def __init__(self, d, mo, y):
+                self._g = (None, d, mo, y)
+            def group(self, i):
+                return self._g[i]
+
+        fecha_norm = _normalizar_fecha_corta(_MFecha(m.group(2), m.group(3), m.group(4)))
+
+        # Separar si al final del fragmento viene un plan/indicacion/conducta clara en nueva línea
+        lineas_frag = fragmento.splitlines()
+        frag_lab_lines = []
+        cortado = False
+        for l_idx, l_txt in enumerate(lineas_frag):
+            l_low = l_txt.strip().lower()
+            if l_idx > 0 and (
+                l_low.startswith(("plan", "indicacion", "indicaciones", "conducta", "receta", "control en", "proximo control", "próximo control"))
+                or re.match(rf'^{fecha_tok}\b', l_txt.strip())
+            ):
+                lineas_generales.append("\n".join(lineas_frag[l_idx:]).strip())
+                cortado = True
+                break
+            frag_lab_lines.append(l_txt)
+
+        texto_lab_limpio = "\n".join(frag_lab_lines).strip(" \n;,-")
+        if texto_lab_limpio and not cortado:
+            # Si termina con punto y luego una frase clínica sin fecha ni lab, conservarlo limpio
+            bloques_lab.append((fecha_norm, texto_lab_limpio))
+        elif texto_lab_limpio:
+            bloques_lab.append((fecha_norm, texto_lab_limpio))
 
     fechas_unicas = {f for f, _ in bloques_lab}
     if len(fechas_unicas) > 1 or len(bloques_lab) > 1:
-        texto_general = "\n".join(lineas_generales).strip()
+        texto_general = "\n".join([x for x in lineas_generales if x]).strip()
         return bloques_lab, texto_general
+
     return [], ""
 
 
@@ -1089,10 +1097,12 @@ def patient_detail(id):
                     if altura_item:
                         altura_base = altura_item
 
+                    fecha_lab_norm = datos.get('lab_date') or fecha_lab_item
+
                     record = MedicalRecord(
                         patient_id=patient.id,
-                        date=fecha_lab_item,
-                        lab_date=datos.get('lab_date') or fecha_lab_item,
+                        date=fecha,
+                        lab_date=fecha_lab_norm,
                         marca_balanza=datos.get('marca_balanza'),
                         pa=datos.get('pa'),
                         fc=parse_int(datos.get('fc')),
