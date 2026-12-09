@@ -395,8 +395,6 @@
                                 {% if today_preconsulta.visceral_fat is not none %}<span><strong>Grasa Visceral:</strong> {{ today_preconsulta.visceral_fat }}</span>{% endif %}
                                 {% if today_preconsulta.edad_metabolica is not none %}<span><strong>Edad Met.:</strong> {{ today_preconsulta.edad_metabolica }}</span>{% endif %}
                                 {% if today_preconsulta.waist %}<span><strong>Cintura:</strong> {{ today_preconsulta.waist }} cm</span>{% endif %}
-                                {% if today_preconsulta.pa %}<span><strong>PA:</strong> {{ today_preconsulta.pa }}</span>{% endif %}
-                                {% if today_preconsulta.glucose is not none %}<span><strong>Glic. capilar:</strong> {{ today_preconsulta.glucose }}</span>{% endif %}
                             </div>
                         </div>
                         {% endif %}
@@ -447,13 +445,13 @@
                 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
                     <div>
                         <h5 class="text-info fw-bold m-0">Preconsulta - {{ patient.full_name }}</h5>
-                        <div class="small text-secondary">Carga de datos antropométricos y controles previos a la consulta médica.</div>
+                        <div class="small text-secondary">Carga de datos antropométricos previos a la consulta médica.</div>
                     </div>
                     <span class="badge bg-secondary">CI: {{ patient.ci }}</span>
                 </div>
 
                 <form method="POST" action="{{ url_for('save_preconsulta', id=patient.id) }}">
-                    <div class="row g-3">
+                    <div class="row g-3 align-items-end">
                         <div class="col-md-3">
                             <label class="form-label small text-warning fw-bold">Fecha</label>
                             <input type="date" name="pre_date" value="{{ today_preconsulta.date if today_preconsulta else today_str }}" class="form-control bg-dark text-white border-secondary" required>
@@ -492,21 +490,7 @@
                             <label class="form-label small text-light">Circunferencia de Cintura (cm)</label>
                             <input type="number" step="0.1" name="waist" value="{{ today_preconsulta.waist if today_preconsulta and today_preconsulta.waist is not none else '' }}" class="form-control bg-dark text-white border-secondary" placeholder="Ej: 96">
                         </div>
-                        <div class="col-md-4">
-                            <label class="form-label small text-light">Presión Arterial (PA)</label>
-                            <input type="text" name="pa" value="{{ today_preconsulta.pa if today_preconsulta and today_preconsulta.pa else '' }}" class="form-control bg-dark text-white border-secondary" placeholder="Ej: 120/80">
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small text-light">Glicemia Capilar (mg/dL)</label>
-                            <input type="number" step="0.1" name="glucose" value="{{ today_preconsulta.glucose if today_preconsulta and today_preconsulta.glucose is not none else '' }}" class="form-control bg-dark text-white border-secondary" placeholder="Ej: 98">
-                        </div>
-
-                        <div class="col-12">
-                            <label class="form-label small text-light">Observación breve de preconsulta (opcional)</label>
-                            <input type="text" name="preconsulta_obs" class="form-control bg-dark text-white border-secondary" placeholder="Ej: Paciente en ayunas, trajo resultados de laboratorio...">
-                        </div>
-
-                        <div class="col-12 d-flex justify-content-end mt-3">
+                        <div class="col-md-8 d-flex justify-content-end">
                             <button type="submit" class="btn btn-info text-dark fw-bold px-4 py-2">
                                 Guardar Preconsulta
                             </button>
@@ -518,7 +502,7 @@
                 <h6 class="text-warning fw-bold mb-3">Historial de Preconsultas por Fecha</h6>
                 {% set pre_records = [] %}
                 {% for r in history_records %}
-                    {% if r.weight is not none or r.height is not none or r.body_fat_pct is not none or r.muscle_mass_pct is not none or r.visceral_fat is not none or r.edad_metabolica is not none or r.waist is not none or r.pa or r.glucose is not none %}
+                    {% if r.weight is not none or r.height is not none or r.body_fat_pct is not none or r.muscle_mass_pct is not none or r.visceral_fat is not none or r.edad_metabolica is not none or r.waist is not none %}
                         {% set _ = pre_records.append(r) %}
                     {% endif %}
                 {% endfor %}
@@ -537,8 +521,6 @@
                                 <th>G. Visceral</th>
                                 <th>Edad Met.</th>
                                 <th>Cintura (cm)</th>
-                                <th>PA</th>
-                                <th>Glicemia</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -553,8 +535,6 @@
                                 <td>{{ r.visceral_fat if r.visceral_fat is not none else '-' }}</td>
                                 <td>{{ r.edad_metabolica if r.edad_metabolica is not none else '-' }}</td>
                                 <td>{{ r.waist if r.waist is not none else '-' }}</td>
-                                <td>{{ r.pa or '-' }}</td>
-                                <td>{{ r.glucose if r.glucose is not none else '-' }}</td>
                             </tr>
                             {% endfor %}
                         </tbody>
