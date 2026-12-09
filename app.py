@@ -402,18 +402,22 @@ def _separar_bloques_por_fecha(texto, fecha_por_defecto):
 
 
 def _separar_labs_y_texto_general(texto, fecha_por_defecto):
+    """
+    Solo separa cuando hay 2 o mas fechas DISTINTAS que empiecen explicitamente con Lab / Laboratorio.
+    Nunca corta fechas de Eco, DMO u otros estudios.
+    """
     texto_base = (texto or "").strip()
     if not texto_base:
         return [], ""
 
     fecha_tok = r'(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})'
     patron_inicio_lab = re.compile(
-        rf'(?:^|(?<=[\s.;,]))((?:lab(?:oratorio)?s?\s*[:\-]?\s*)?{fecha_tok}\s*:)',
+        rf'(?:^|(?<=[\s.;,]))(lab(?:oratorio)?s?\s*[:\-]?\s*{fecha_tok}\s*[:\-]?)',
         re.IGNORECASE
     )
 
     matches = list(patron_inicio_lab.finditer(texto_base))
-    if not matches:
+    if len(matches) < 2:
         return [], ""
 
     bloques_lab = []
@@ -444,8 +448,11 @@ def _separar_labs_y_texto_general(texto, fecha_por_defecto):
         for l_idx, l_txt in enumerate(lineas_frag):
             l_low = l_txt.strip().lower()
             if l_idx > 0 and (
-                l_low.startswith(("plan", "indicacion", "indicaciones", "conducta", "receta", "control en", "proximo control", "próximo control"))
-                or re.match(rf'^{fecha_tok}\b', l_txt.strip())
+                l_low.startswith((
+                    "plan", "indicacion", "indicaciones", "conducta", "receta",
+                    "control en", "proximo control", "próximo control",
+                    "eco ", "eco.", "ecografia", "ecografía", "dmo", "rx ", "tac ", "rmn "
+                ))
             ):
                 lineas_generales.append("\n".join(lineas_frag[l_idx:]).strip())
                 break
@@ -456,7 +463,7 @@ def _separar_labs_y_texto_general(texto, fecha_por_defecto):
             bloques_lab.append((fecha_norm, texto_lab_limpio))
 
     fechas_unicas = {f for f, _ in bloques_lab}
-    if len(fechas_unicas) > 1 or len(bloques_lab) > 1:
+    if len(fechas_unicas) > 1:
         texto_general = "\n".join([x for x in lineas_generales if x]).strip()
         return bloques_lab, texto_general
 
@@ -1155,7 +1162,7 @@ def patient_detail(id):
 
         if nota_libre:
             bloques_labs, texto_general = _separar_labs_y_texto_general(nota_libre, fecha)
-            unidades_req = len(bloques_labs) if bloques_labs else 1
+            unidades_req = (len(bloques_labs) + (1 if texto_general else 0)) if bloques_labs else 1
 
             permitido, uso_ia = puede_usar_ia(current_user, unidades_req)
             if not permitido:
@@ -1179,34 +1186,40 @@ def patient_detail(id):
                 creados = 0
                 alguna_ia_ok = False
                 ultimo_err = ""
-                for fecha_lab_item, texto_lab_item in bloques_labs:
+
+                datos_gral = extraer_datos_con_ia(texto_general, contar_uso=True) if texto_general else {}
+                if datos_gral:
+                    alguna_ia_ok = True
+
+                for idx_lab, (fecha_lab_item, texto_lab_item) in enumerate(bloques_labs):
                     datos = extraer_datos_con_ia(texto_lab_item, contar_uso=True)
                     if datos:
                         alguna_ia_ok = True
                     else:
                         ultimo_err = session.pop('last_ia_error', '') or ultimo_err
 
-                    altura_item = parse_float(datos.get('height')) or altura_base
+                    altura_item = parse_float(datos.get('height')) or parse_float(datos_gral.get('height')) or altura_base
                     if altura_item:
                         altura_base = altura_item
 
                     fecha_lab_norm = datos.get('lab_date') or fecha_lab_item
+                    es_principal = (idx_lab == 0)
 
                     record = MedicalRecord(
                         patient_id=patient.id,
                         date=fecha,
                         lab_date=fecha_lab_norm,
-                        marca_balanza=datos.get('marca_balanza'),
-                        pa=datos.get('pa'),
-                        fc=parse_int(datos.get('fc')),
-                        height=altura_item,
-                        weight=parse_float(datos.get('weight')),
-                        waist=parse_float(datos.get('waist')),
-                        body_fat_pct=parse_float(datos.get('body_fat_pct')),
-                        body_fat_kg=parse_float(datos.get('body_fat_kg')),
-                        visceral_fat=parse_float(datos.get('visceral_fat')),
-                        muscle_mass_kg=parse_float(datos.get('muscle_mass_kg')),
-                        basal_metabolism=parse_float(datos.get('basal_metabolism')),
+                        marca_balanza=(datos_gral.get('marca_balanza') or datos.get('marca_balanza')) if es_principal else None,
+                        pa=(datos_gral.get('pa') or datos.get('pa')) if es_principal else None,
+                        fc=parse_int(datos_gral.get('fc') or datos.get('fc')) if es_principal else None,
+                        height=altura_item if es_principal else None,
+                        weight=parse_float(datos_gral.get('weight') or datos.get('weight')) if es_principal else None,
+                        waist=parse_float(datos_gral.get('waist') or datos.get('waist')) if es_principal else None,
+                        body_fat_pct=parse_float(datos_gral.get('body_fat_pct') or datos.get('body_fat_pct')) if es_principal else None,
+                        body_fat_kg=parse_float(datos_gral.get('body_fat_kg') or datos.get('body_fat_kg')) if es_principal else None,
+                        visceral_fat=parse_float(datos_gral.get('visceral_fat') or datos.get('visceral_fat')) if es_principal else None,
+                        muscle_mass_kg=parse_float(datos_gral.get('muscle_mass_kg') or datos.get('muscle_mass_kg')) if es_principal else None,
+                        basal_metabolism=parse_float(datos_gral.get('basal_metabolism') or datos.get('basal_metabolism')) if es_principal else None,
                         hemoglobin=parse_float(datos.get('hemoglobin')),
                         glucose=parse_float(datos.get('glucose')),
                         insulin=parse_float(datos.get('insulin')),
@@ -1239,30 +1252,25 @@ def patient_detail(id):
                         chlorine=parse_float(datos.get('chlorine')),
                         platelets=parse_float(datos.get('platelets')),
                         otros_laboratorios=datos.get('otros_laboratorios'),
-                        ecografia_abdominal=datos.get('ecografia_abdominal'),
-                        ecografia_tiroidea=datos.get('ecografia_tiroidea'),
-                        otros_estudios=datos.get('otros_estudios'),
-                        medications=datos.get('medications'),
-                        indicaciones_tratamiento=datos.get('indicaciones_tratamiento'),
-                        proximo_control=datos.get('proximo_control'),
-                        notes=texto_lab_item
+                        ecografia_abdominal=(datos_gral.get('ecografia_abdominal') or datos.get('ecografia_abdominal')) if es_principal else None,
+                        ecografia_tiroidea=(datos_gral.get('ecografia_tiroidea') or datos.get('ecografia_tiroidea')) if es_principal else None,
+                        otros_estudios=(datos_gral.get('otros_estudios') or datos.get('otros_estudios')) if es_principal else None,
+                        medications=(datos_gral.get('medications') or datos.get('medications')) if es_principal else None,
+                        indicaciones_tratamiento=(datos_gral.get('indicaciones_tratamiento') or datos.get('indicaciones_tratamiento')) if es_principal else None,
+                        proximo_control=(datos_gral.get('proximo_control') or datos.get('proximo_control')) if es_principal else None,
+                        notes=nota_libre if es_principal else "",
+                        conducta_medica=None if es_principal else "__LAB_EXTRA__"
                     )
                     db.session.add(record)
                     creados += 1
 
-                if texto_general:
-                    if not patient.tratamiento_base:
-                        lineas_tto = [
-                            ln for ln in texto_general.splitlines()
-                            if any(k in ln.lower() for k in ("tto", "tratamiento", "metformina", "tirze", "vitamina", "dosis"))
-                        ]
-                        if lineas_tto:
-                            patient.tratamiento_base = format_text("\n".join(lineas_tto))
-                    ultimo_creado = MedicalRecord.query.filter_by(patient_id=patient.id).order_by(MedicalRecord.id.desc()).first()
-                    if ultimo_creado:
-                        prev_notes = ultimo_creado.notes or ""
-                        if texto_general not in prev_notes:
-                            ultimo_creado.notes = (prev_notes + "\n\n" + texto_general).strip()
+                if texto_general and not patient.tratamiento_base:
+                    lineas_tto = [
+                        ln for ln in texto_general.splitlines()
+                        if any(k in ln.lower() for k in ("tto", "tratamiento", "metformina", "tirze", "vitamina", "dosis"))
+                    ]
+                    if lineas_tto:
+                        patient.tratamiento_base = format_text("\n".join(lineas_tto))
 
                 db.session.commit()
                 recalculate_deltas(patient.id)
@@ -1270,11 +1278,11 @@ def patient_detail(id):
                 uso_actual = obtener_o_crear_uso_ia(current_user) if current_user else None
                 cupo_txt = f" (Cupo IA mes: {uso_actual.extractions_count}/{uso_actual.monthly_limit})" if uso_actual and current_user.username != 'admin' else ""
                 if alguna_ia_ok:
-                    flash(f"✅ Se separaron y clasificaron {creados} laboratorio(s) por fecha y se guardó el texto clínico/tratamiento de forma limpia{cupo_txt}.", "success")
+                    flash(f"✅ Consulta guardada completa y {creados} laboratorio(s) clasificados por fecha en la planilla{cupo_txt}.", "success")
                 elif ultimo_err:
                     flash(f"⚠️ Registros guardados, pero la IA no pudo clasificarlos ({ultimo_err}).", "warning")
                 else:
-                    flash("✅ Registros guardados por fecha.", "info")
+                    flash("✅ Consulta guardada.", "info")
             else:
                 datos = extraer_datos_con_ia(nota_libre, contar_uso=True)
                 altura_final = parse_float(datos.get('height')) or altura_base
@@ -1408,7 +1416,8 @@ def patient_detail(id):
 
         return redirect(url_for('patient_detail', id=patient.id))
 
-    last_record = all_records[0] if all_records else None
+    history_records = [r for r in all_records if r.conducta_medica != '__LAB_EXTRA__']
+    last_record = history_records[0] if history_records else None
     valid_records = sorted([r for r in patient.records if r.weight is not None and r.weight > 0], key=lambda x: x.date)
     dates = [r.date for r in valid_records]
     hba1c_data = [r.hba1c for r in valid_records if r.hba1c]
@@ -1433,7 +1442,7 @@ def patient_detail(id):
 
     today_preconsulta = next(
         (
-            r for r in all_records
+            r for r in history_records
             if r.date == today_str and any(
                 getattr(r, f) is not None for f in (
                     'weight', 'height', 'pa', 'glucose', 'waist',
@@ -1452,6 +1461,7 @@ def patient_detail(id):
         'patient_detail.html',
         patient=patient,
         all_records=all_records,
+        history_records=history_records,
         lab_records_sorted=lab_records_sorted,
         last_record=last_record,
         today_preconsulta=today_preconsulta,
