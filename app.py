@@ -2170,5 +2170,85 @@ def generate_pdf(patient_id):
 def uploaded_file(filename):
     return send_from_directory(app.config['UPLOAD_FOLDER'], filename)
 
+@app.route('/admin/unificar_fragmentados')
+@login_required
+def unificar_fragmentados():
+    current_user = get_current_user()
+    if not current_user or current_user.username != 'admin':
+        flash("Solo el administrador puede ejecutar esta limpieza.", "warning")
+        return redirect(url_for('index'))
+
+    registros = MedicalRecord.query.filter(
+        (MedicalRecord.conducta_medica.is_(None)) | (MedicalRecord.conducta_medica != '__LAB_EXTRA__')
+    ).order_by(MedicalRecord.patient_id.asc(), MedicalRecord.date.asc(), MedicalRecord.id.asc()).all()
+
+    grupos = {}
+    for r in registros:
+        clave = (r.patient_id, (r.date or '').strip())
+        grupos.setdefault(clave, []).append(r)
+
+    campos_escalares = [
+        'lab_date', 'marca_balanza', 'pa', 'fc', 'height', 'weight',
+        'body_fat_kg', 'body_fat_pct', 'visceral_fat', 'muscle_mass_kg',
+        'muscle_mass_pct', 'basal_metabolism', 'waist', 'masa_grasa_kg',
+        'porcentaje_musculo', 'porcentaje_musculo_esqueletico', 'masa_muscular_esqueletica',
+        'porcentaje_oseo', 'masa_osea', 'porcentaje_proteina', 'masa_proteica',
+        'porcentaje_agua_corporal', 'masa_agua_corporal', 'peso_sin_grasa',
+        'grasa_subcutanea_pct', 'edad_metabolica', 'hemoglobin', 'glucose',
+        'insulin', 'hba1c', 'triglycerides', 'cholesterol_tot', 'hdl', 'ldl',
+        'vldl', 'uric_acid', 'got', 'gpt', 'fa', 'bili_tot', 'bili_dir',
+        'bili_ind', 'urea', 'creatinine', 'tsh', 't4', 't3', 'anti_tpo',
+        'vit_d', 'vit_b12', 'iron', 'ferritin', 'calcium', 'magnesium',
+        'phosphorus', 'chlorine', 'platelets', 'proximo_control'
+    ]
+
+    campos_texto = [
+        'otros_laboratorios', 'ecografia_abdominal', 'ecografia_tiroidea',
+        'otros_estudios', 'indicaciones_tratamiento', 'medications',
+        'conducta_medica', 'notes'
+    ]
+
+    eliminados = 0
+    pacientes_afectados = set()
+
+    for (pid, fecha), lista in grupos.items():
+        if len(lista) < 2:
+            continue
+
+        principal = lista[0]
+        pacientes_afectados.add(pid)
+
+        for extra in lista[1:]:
+            for campo in campos_escalares:
+                val_p = getattr(principal, campo)
+                val_e = getattr(extra, campo)
+                if (val_p is None or val_p == '') and (val_e is not None and val_e != ''):
+                    setattr(principal, campo, val_e)
+
+            for campo in campos_texto:
+                txt_p = (getattr(principal, campo) or '').strip()
+                txt_e = (getattr(extra, campo) or '').strip()
+                if txt_e and txt_e not in txt_p:
+                    unido = f"{txt_p}\n\n{txt_e}".strip() if txt_p else txt_e
+                    setattr(principal, campo, unido)
+
+            PatientPhoto.query.filter_by(record_id=extra.id).update(
+                {PatientPhoto.record_id: principal.id}, synchronize_session=False
+            )
+
+            db.session.delete(extra)
+            eliminados += 1
+
+    db.session.commit()
+
+    for pid in pacientes_afectados:
+        recalculate_deltas(pid)
+
+    flash(
+        f"✅ Limpieza completada: se unificaron y eliminaron {eliminados} registro(s) fragmentado(s) en {len(pacientes_afectados)} paciente(s).",
+        "success"
+    )
+    return redirect(url_for('index'))
+
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000, debug=True)
