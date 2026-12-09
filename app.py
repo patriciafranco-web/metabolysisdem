@@ -103,6 +103,8 @@ class User(db.Model):
     expiry_date = db.Column(db.String(20), nullable=True)
     plan_name = db.Column(db.String(30), nullable=True, default='basico')
     monthly_ai_limit = db.Column(db.Integer, nullable=True, default=250)
+    role = db.Column(db.String(20), nullable=True, default='medico')
+    doctor_id = db.Column(db.Integer, nullable=True)
 
 class AiUsageLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -115,6 +117,16 @@ class AiUsageLog(db.Model):
 def get_current_user():
     uid = session.get('user_id')
     return User.query.get(uid) if uid else None
+
+def is_asistente(user):
+    return bool(user and (user.role or '').lower().strip() == 'asistente')
+
+def get_effective_doctor_id(user):
+    if not user:
+        return None
+    if is_asistente(user) and user.doctor_id:
+        return user.doctor_id
+    return user.id
 
 def _limite_ia_usuario(user):
     if not user:
@@ -146,7 +158,7 @@ def obtener_o_crear_uso_ia(user):
     return uso
 
 def puede_usar_ia(user, unidades_necesarias=1):
-    if not user:
+    if not user or is_asistente(user):
         return False, None
     if user.username == 'admin':
         return True, obtener_o_crear_uso_ia(user)
@@ -155,7 +167,7 @@ def puede_usar_ia(user, unidades_necesarias=1):
     return restante >= unidades_necesarias, uso
 
 def registrar_uso_ia(user, unidades=1):
-    if not user or unidades <= 0:
+    if not user or unidades <= 0 or is_asistente(user):
         return
     uso = obtener_o_crear_uso_ia(user)
     uso.extractions_count = (uso.extractions_count or 0) + int(unidades)
@@ -390,17 +402,11 @@ def _separar_bloques_por_fecha(texto, fecha_por_defecto):
 
 
 def _separar_labs_y_texto_general(texto, fecha_por_defecto):
-    """
-    Separa múltiples bloques de laboratorio por fecha (con o sin palabra 'Lab', con '.', '/' o '-',
-    varios en el mismo renglón o en renglones distintos) sin cortar planes ni notas clínicas generales.
-    """
     texto_base = (texto or "").strip()
     if not texto_base:
         return [], ""
 
-    # Token de fecha flexible: 13.11.25, 13/11/25, 13-11-2025, etc.
     fecha_tok = r'(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})'
-    # Marcador de inicio de laboratorio: "Lab 13.11.25:", "Labs 13/11/25 -", o fecha seguida de ":" con términos de lab
     patron_inicio_lab = re.compile(
         rf'(?:^|(?<=[\s.;,]))((?:lab(?:oratorio)?s?\s*[:\-]?\s*)?{fecha_tok}\s*:)',
         re.IGNORECASE
@@ -425,7 +431,6 @@ def _separar_labs_y_texto_general(texto, fecha_por_defecto):
         if not fragmento:
             continue
 
-        # Extraer fecha del match (grupos 2, 3, 4)
         class _MFecha:
             def __init__(self, d, mo, y):
                 self._g = (None, d, mo, y)
@@ -434,10 +439,8 @@ def _separar_labs_y_texto_general(texto, fecha_por_defecto):
 
         fecha_norm = _normalizar_fecha_corta(_MFecha(m.group(2), m.group(3), m.group(4)))
 
-        # Separar si al final del fragmento viene un plan/indicacion/conducta clara en nueva línea
         lineas_frag = fragmento.splitlines()
         frag_lab_lines = []
-        cortado = False
         for l_idx, l_txt in enumerate(lineas_frag):
             l_low = l_txt.strip().lower()
             if l_idx > 0 and (
@@ -445,15 +448,11 @@ def _separar_labs_y_texto_general(texto, fecha_por_defecto):
                 or re.match(rf'^{fecha_tok}\b', l_txt.strip())
             ):
                 lineas_generales.append("\n".join(lineas_frag[l_idx:]).strip())
-                cortado = True
                 break
             frag_lab_lines.append(l_txt)
 
         texto_lab_limpio = "\n".join(frag_lab_lines).strip(" \n;,-")
-        if texto_lab_limpio and not cortado:
-            # Si termina con punto y luego una frase clínica sin fecha ni lab, conservarlo limpio
-            bloques_lab.append((fecha_norm, texto_lab_limpio))
-        elif texto_lab_limpio:
+        if texto_lab_limpio:
             bloques_lab.append((fecha_norm, texto_lab_limpio))
 
     fechas_unicas = {f for f, _ in bloques_lab}
@@ -737,7 +736,9 @@ with app.app_context():
         'ALTER TABLE patient ADD COLUMN user_id INTEGER',
         'ALTER TABLE user ADD COLUMN full_name VARCHAR(100)',
         "ALTER TABLE user ADD COLUMN plan_name VARCHAR(30) DEFAULT 'basico'",
-        'ALTER TABLE user ADD COLUMN monthly_ai_limit INTEGER DEFAULT 250'
+        'ALTER TABLE user ADD COLUMN monthly_ai_limit INTEGER DEFAULT 250',
+        "ALTER TABLE user ADD COLUMN role VARCHAR(20) DEFAULT 'medico'",
+        'ALTER TABLE user ADD COLUMN doctor_id INTEGER'
     ]:
         try:
             db.session.execute(text(alter_sql))
@@ -748,7 +749,7 @@ with app.app_context():
     admin_user = User.query.filter_by(username='admin').first()
     if not admin_user:
         hashed_pw = generate_password_hash('metabosys2026', method='pbkdf2:sha256')
-        admin_user = User(username='admin', full_name='Administrador', password_hash=hashed_pw, expiry_date=None, plan_name='admin', monthly_ai_limit=999999)
+        admin_user = User(username='admin', full_name='Administrador', password_hash=hashed_pw, expiry_date=None, plan_name='admin', monthly_ai_limit=999999, role='admin')
         db.session.add(admin_user)
         db.session.commit()
     else:
@@ -756,6 +757,7 @@ with app.app_context():
             admin_user.full_name = 'Administrador'
         admin_user.plan_name = 'admin'
         admin_user.monthly_ai_limit = 999999
+        admin_user.role = 'admin'
         db.session.commit()
 
     PLAN_BASICO_TAG_FILE = os.path.join(DATA_DIR, '.plan_basico_30d_v1')
@@ -770,7 +772,8 @@ with app.app_context():
             password_hash=hashed_pw,
             expiry_date=exp_30d,
             plan_name='basico',
-            monthly_ai_limit=250
+            monthly_ai_limit=250,
+            role='medico'
         )
         db.session.add(dra_muller)
         db.session.commit()
@@ -781,6 +784,8 @@ with app.app_context():
             dra_muller.full_name = 'Dra. Alejandra Müller'
         dra_muller.plan_name = 'basico'
         dra_muller.monthly_ai_limit = 250
+        if not dra_muller.role:
+            dra_muller.role = 'medico'
         if not os.path.exists(PLAN_BASICO_TAG_FILE):
             dra_muller.expiry_date = exp_30d
             with open(PLAN_BASICO_TAG_FILE, 'w') as f:
@@ -790,6 +795,27 @@ with app.app_context():
     if dra_muller:
         Patient.query.filter(Patient.user_id.is_(None)).update({Patient.user_id: dra_muller.id}, synchronize_session=False)
         db.session.commit()
+
+        # Usuario asistente vinculado a Dra. Alejandra Müller
+        asistente_muller = User.query.filter_by(username='asistente.muller').first()
+        if not asistente_muller:
+            hashed_pw_asist = generate_password_hash('asistente12345', method='pbkdf2:sha256')
+            asistente_muller = User(
+                username='asistente.muller',
+                full_name='Asistente - Dra. Alejandra Müller',
+                password_hash=hashed_pw_asist,
+                expiry_date=None,
+                plan_name='asistente',
+                monthly_ai_limit=0,
+                role='asistente',
+                doctor_id=dra_muller.id
+            )
+            db.session.add(asistente_muller)
+            db.session.commit()
+        else:
+            asistente_muller.role = 'asistente'
+            asistente_muller.doctor_id = dra_muller.id
+            db.session.commit()
 
     dra_camila = User.query.filter_by(username='camila.chaparro').first()
     if not dra_camila:
@@ -801,7 +827,8 @@ with app.app_context():
             password_hash=hashed_pw_camila,
             expiry_date=exp_camila,
             plan_name='basico',
-            monthly_ai_limit=250
+            monthly_ai_limit=250,
+            role='medico'
         )
         db.session.add(dra_camila)
         db.session.commit()
@@ -819,7 +846,8 @@ with app.app_context():
             password_hash=hashed_pw_tamires,
             expiry_date=exp_tamires,
             plan_name='basico',
-            monthly_ai_limit=250
+            monthly_ai_limit=250,
+            role='medico'
         )
         db.session.add(dra_tamires)
         db.session.commit()
@@ -834,7 +862,8 @@ def get_patient_for_current_user(patient_id):
         return None
     if current_user.username == 'admin':
         return patient
-    if patient.user_id != current_user.id:
+    owner_id = get_effective_doctor_id(current_user)
+    if patient.user_id != owner_id:
         return None
     return patient
 
@@ -876,6 +905,7 @@ def login():
 
             session['user_id'] = user.id
             session['username'] = username
+            session['role'] = user.role or ('admin' if username == 'admin' else 'medico')
             
             if user.full_name:
                 session['user_name'] = user.full_name
@@ -905,9 +935,10 @@ def index():
     search_query = request.args.get('q', '').strip()
     sanatorio_filter = request.args.get('sanatorio', '').strip()
 
+    owner_id = get_effective_doctor_id(current_user)
     query = Patient.query
     if current_user and current_user.username != 'admin':
-        query = query.filter_by(user_id=current_user.id)
+        query = query.filter_by(user_id=owner_id)
 
     if sanatorio_filter:
         query = query.filter_by(sanatorio=sanatorio_filter)
@@ -918,10 +949,10 @@ def index():
 
     base_san = Patient.query
     if current_user and current_user.username != 'admin':
-        base_san = base_san.filter_by(user_id=current_user.id)
+        base_san = base_san.filter_by(user_id=owner_id)
     sanatorios = [s[0] for s in base_san.with_entities(Patient.sanatorio).distinct().all() if s[0]]
 
-    uso_ia = obtener_o_crear_uso_ia(current_user) if current_user else None
+    uso_ia = None if is_asistente(current_user) else (obtener_o_crear_uso_ia(current_user) if current_user else None)
 
     return render_template(
         'index.html',
@@ -949,7 +980,7 @@ def new_patient():
         genero_input = request.form.get('gender') or 'Mujer'
 
         patient = Patient(
-            user_id=current_user.id if current_user else None,
+            user_id=get_effective_doctor_id(current_user),
             full_name=nombre_input,
             ci=ci_input,
             birth_date=request.form.get('birth_date'),
@@ -1037,6 +1068,10 @@ def edit_patient(id):
 @app.route('/patient/delete/<int:id>', methods=['POST'])
 @login_required
 def delete_patient(id):
+    current_user = get_current_user()
+    if is_asistente(current_user):
+        flash("No tiene permisos para eliminar pacientes.", "warning")
+        return redirect(url_for('index'))
     patient = get_patient_for_current_user(id)
     if not patient:
         flash("No tiene permisos para eliminar este paciente.", "warning")
@@ -1044,6 +1079,59 @@ def delete_patient(id):
     db.session.delete(patient)
     db.session.commit()
     return redirect(url_for('index'))
+
+@app.route('/patient/<int:id>/preconsulta', methods=['POST'])
+@login_required
+def save_preconsulta(id):
+    patient = get_patient_for_current_user(id)
+    if not patient:
+        flash("No tiene permisos para acceder a este paciente.", "warning")
+        return redirect(url_for('index'))
+
+    today_str = date.today().strftime('%Y-%m-%d')
+    fecha = request.form.get('pre_date') or today_str
+
+    all_records = sorted(patient.records, key=lambda x: (x.date or '', x.id), reverse=True)
+    altura_previa = next((r.height for r in all_records if r.height), None)
+
+    record = MedicalRecord.query.filter_by(patient_id=patient.id, date=fecha).order_by(MedicalRecord.id.desc()).first()
+    if not record:
+        record = MedicalRecord(patient_id=patient.id, date=fecha)
+        db.session.add(record)
+
+    w = parse_float(request.form.get('weight'))
+    h = parse_float(request.form.get('height')) or altura_previa
+    bf_pct = parse_float(request.form.get('body_fat_pct'))
+    mm_pct = parse_float(request.form.get('muscle_mass_pct'))
+    vf = parse_float(request.form.get('visceral_fat'))
+    edad_met = parse_int(request.form.get('edad_metabolica'))
+    waist = parse_float(request.form.get('waist'))
+    pa = (request.form.get('pa') or '').strip()
+    glc = parse_float(request.form.get('glucose'))
+    pre_obs = (request.form.get('preconsulta_obs') or '').strip()
+
+    if w is not None: record.weight = w
+    if h is not None: record.height = h
+    if bf_pct is not None: record.body_fat_pct = bf_pct
+    if mm_pct is not None:
+        record.muscle_mass_pct = mm_pct
+        record.porcentaje_musculo = mm_pct
+    if vf is not None: record.visceral_fat = vf
+    if edad_met is not None: record.edad_metabolica = edad_met
+    if waist is not None: record.waist = waist
+    if pa: record.pa = pa
+    if glc is not None: record.glucose = glc
+    if pre_obs:
+        prefijo = f"[Preconsulta] {pre_obs}"
+        if not record.notes:
+            record.notes = prefijo
+        elif prefijo not in record.notes:
+            record.notes = f"{prefijo}\n\n{record.notes}"
+
+    db.session.commit()
+    recalculate_deltas(patient.id)
+    flash(f"✅ Datos de preconsulta guardados para el {fecha}.", "success")
+    return redirect(url_for('patient_detail', id=patient.id, tab='preconsulta'))
 
 @app.route('/patient/<int:id>', methods=['GET', 'POST'])
 @login_required
@@ -1053,10 +1141,15 @@ def patient_detail(id):
         flash("No tiene permisos para acceder a este paciente.", "warning")
         return redirect(url_for('index'))
     current_user = get_current_user()
+    asistente_mode = is_asistente(current_user)
     all_records = sorted(patient.records, key=lambda x: (x.date or '', x.id), reverse=True)
     today_str = date.today().strftime('%Y-%m-%d')
 
     if request.method == 'POST':
+        if asistente_mode:
+            flash("Use la pestaña Preconsulta para cargar datos.", "warning")
+            return redirect(url_for('patient_detail', id=patient.id, tab='preconsulta'))
+
         fecha = request.form.get('date') or today_str
         nota_libre = request.form.get('nota_libre', '').strip()
 
@@ -1184,65 +1277,122 @@ def patient_detail(id):
                     flash("✅ Registros guardados por fecha.", "info")
             else:
                 datos = extraer_datos_con_ia(nota_libre, contar_uso=True)
-
                 altura_final = parse_float(datos.get('height')) or altura_base
 
-                record = MedicalRecord(
-                    patient_id=patient.id,
-                    date=fecha,
-                    lab_date=datos.get('lab_date'),
-                    marca_balanza=datos.get('marca_balanza'),
-                    pa=datos.get('pa'),
-                    fc=parse_int(datos.get('fc')),
-                    height=altura_final,
-                    weight=parse_float(datos.get('weight')),
-                    waist=parse_float(datos.get('waist')),
-                    body_fat_pct=parse_float(datos.get('body_fat_pct')),
-                    body_fat_kg=parse_float(datos.get('body_fat_kg')),
-                    visceral_fat=parse_float(datos.get('visceral_fat')),
-                    muscle_mass_kg=parse_float(datos.get('muscle_mass_kg')),
-                    basal_metabolism=parse_float(datos.get('basal_metabolism')),
-                    hemoglobin=parse_float(datos.get('hemoglobin')),
-                    glucose=parse_float(datos.get('glucose')),
-                    insulin=parse_float(datos.get('insulin')),
-                    hba1c=parse_float(datos.get('hba1c')),
-                    triglycerides=parse_float(datos.get('triglycerides')),
-                    cholesterol_tot=parse_float(datos.get('cholesterol_tot')),
-                    hdl=parse_float(datos.get('hdl')),
-                    ldl=parse_float(datos.get('ldl')),
-                    vldl=parse_float(datos.get('vldl')),
-                    uric_acid=parse_float(datos.get('uric_acid')),
-                    got=parse_float(datos.get('got')),
-                    gpt=parse_float(datos.get('gpt')),
-                    fa=parse_float(datos.get('fa')),
-                    bili_tot=parse_float(datos.get('bili_tot')),
-                    bili_dir=parse_float(datos.get('bili_dir')),
-                    bili_ind=parse_float(datos.get('bili_ind')),
-                    urea=parse_float(datos.get('urea')),
-                    creatinine=parse_float(datos.get('creatinine')),
-                    tsh=parse_float(datos.get('tsh')),
-                    t4=parse_float(datos.get('t4')),
-                    t3=parse_float(datos.get('t3')),
-                    anti_tpo=parse_float(datos.get('anti_tpo')),
-                    vit_d=parse_float(datos.get('vit_d')),
-                    vit_b12=parse_float(datos.get('vit_b12')),
-                    iron=parse_float(datos.get('iron')),
-                    ferritin=parse_float(datos.get('ferritin')),
-                    calcium=parse_float(datos.get('calcium')),
-                    magnesium=parse_float(datos.get('magnesium')),
-                    phosphorus=parse_float(datos.get('phosphorus')),
-                    chlorine=parse_float(datos.get('chlorine')),
-                    platelets=parse_float(datos.get('platelets')),
-                    otros_laboratorios=datos.get('otros_laboratorios'),
-                    ecografia_abdominal=datos.get('ecografia_abdominal'),
-                    ecografia_tiroidea=datos.get('ecografia_tiroidea'),
-                    otros_estudios=datos.get('otros_estudios'),
-                    medications=datos.get('medications'),
-                    indicaciones_tratamiento=datos.get('indicaciones_tratamiento'),
-                    proximo_control=datos.get('proximo_control'),
-                    notes=nota_libre
-                )
-                db.session.add(record)
+                # Si ya existe una preconsulta cargada hoy sin nota médica completa, fusionar en el mismo registro
+                existing_pre = MedicalRecord.query.filter_by(patient_id=patient.id, date=fecha).order_by(MedicalRecord.id.desc()).first()
+                if existing_pre and (not existing_pre.notes or existing_pre.notes.strip().startswith('[Preconsulta]')):
+                    record = existing_pre
+                    if datos.get('lab_date'): record.lab_date = datos.get('lab_date')
+                    if datos.get('marca_balanza'): record.marca_balanza = datos.get('marca_balanza')
+                    if datos.get('pa'): record.pa = datos.get('pa')
+                    if parse_int(datos.get('fc')) is not None: record.fc = parse_int(datos.get('fc'))
+                    if altura_final is not None: record.height = altura_final
+                    if parse_float(datos.get('weight')) is not None: record.weight = parse_float(datos.get('weight'))
+                    if parse_float(datos.get('waist')) is not None: record.waist = parse_float(datos.get('waist'))
+                    if parse_float(datos.get('body_fat_pct')) is not None: record.body_fat_pct = parse_float(datos.get('body_fat_pct'))
+                    if parse_float(datos.get('body_fat_kg')) is not None: record.body_fat_kg = parse_float(datos.get('body_fat_kg'))
+                    if parse_float(datos.get('visceral_fat')) is not None: record.visceral_fat = parse_float(datos.get('visceral_fat'))
+                    if parse_float(datos.get('muscle_mass_kg')) is not None: record.muscle_mass_kg = parse_float(datos.get('muscle_mass_kg'))
+                    if parse_float(datos.get('basal_metabolism')) is not None: record.basal_metabolism = parse_float(datos.get('basal_metabolism'))
+                    if parse_float(datos.get('hemoglobin')) is not None: record.hemoglobin = parse_float(datos.get('hemoglobin'))
+                    if parse_float(datos.get('glucose')) is not None: record.glucose = parse_float(datos.get('glucose'))
+                    if parse_float(datos.get('insulin')) is not None: record.insulin = parse_float(datos.get('insulin'))
+                    if parse_float(datos.get('hba1c')) is not None: record.hba1c = parse_float(datos.get('hba1c'))
+                    if parse_float(datos.get('triglycerides')) is not None: record.triglycerides = parse_float(datos.get('triglycerides'))
+                    if parse_float(datos.get('cholesterol_tot')) is not None: record.cholesterol_tot = parse_float(datos.get('cholesterol_tot'))
+                    if parse_float(datos.get('hdl')) is not None: record.hdl = parse_float(datos.get('hdl'))
+                    if parse_float(datos.get('ldl')) is not None: record.ldl = parse_float(datos.get('ldl'))
+                    if parse_float(datos.get('vldl')) is not None: record.vldl = parse_float(datos.get('vldl'))
+                    if parse_float(datos.get('uric_acid')) is not None: record.uric_acid = parse_float(datos.get('uric_acid'))
+                    if parse_float(datos.get('got')) is not None: record.got = parse_float(datos.get('got'))
+                    if parse_float(datos.get('gpt')) is not None: record.gpt = parse_float(datos.get('gpt'))
+                    if parse_float(datos.get('fa')) is not None: record.fa = parse_float(datos.get('fa'))
+                    if parse_float(datos.get('bili_tot')) is not None: record.bili_tot = parse_float(datos.get('bili_tot'))
+                    if parse_float(datos.get('bili_dir')) is not None: record.bili_dir = parse_float(datos.get('bili_dir'))
+                    if parse_float(datos.get('bili_ind')) is not None: record.bili_ind = parse_float(datos.get('bili_ind'))
+                    if parse_float(datos.get('urea')) is not None: record.urea = parse_float(datos.get('urea'))
+                    if parse_float(datos.get('creatinine')) is not None: record.creatinine = parse_float(datos.get('creatinine'))
+                    if parse_float(datos.get('tsh')) is not None: record.tsh = parse_float(datos.get('tsh'))
+                    if parse_float(datos.get('t4')) is not None: record.t4 = parse_float(datos.get('t4'))
+                    if parse_float(datos.get('t3')) is not None: record.t3 = parse_float(datos.get('t3'))
+                    if parse_float(datos.get('anti_tpo')) is not None: record.anti_tpo = parse_float(datos.get('anti_tpo'))
+                    if parse_float(datos.get('vit_d')) is not None: record.vit_d = parse_float(datos.get('vit_d'))
+                    if parse_float(datos.get('vit_b12')) is not None: record.vit_b12 = parse_float(datos.get('vit_b12'))
+                    if parse_float(datos.get('iron')) is not None: record.iron = parse_float(datos.get('iron'))
+                    if parse_float(datos.get('ferritin')) is not None: record.ferritin = parse_float(datos.get('ferritin'))
+                    if parse_float(datos.get('calcium')) is not None: record.calcium = parse_float(datos.get('calcium'))
+                    if parse_float(datos.get('magnesium')) is not None: record.magnesium = parse_float(datos.get('magnesium'))
+                    if parse_float(datos.get('phosphorus')) is not None: record.phosphorus = parse_float(datos.get('phosphorus'))
+                    if parse_float(datos.get('chlorine')) is not None: record.chlorine = parse_float(datos.get('chlorine'))
+                    if parse_float(datos.get('platelets')) is not None: record.platelets = parse_float(datos.get('platelets'))
+                    if datos.get('otros_laboratorios'): record.otros_laboratorios = datos.get('otros_laboratorios')
+                    if datos.get('ecografia_abdominal'): record.ecografia_abdominal = datos.get('ecografia_abdominal')
+                    if datos.get('ecografia_tiroidea'): record.ecografia_tiroidea = datos.get('ecografia_tiroidea')
+                    if datos.get('otros_estudios'): record.otros_estudios = datos.get('otros_estudios')
+                    if datos.get('medications'): record.medications = datos.get('medications')
+                    if datos.get('indicaciones_tratamiento'): record.indicaciones_tratamiento = datos.get('indicaciones_tratamiento')
+                    if datos.get('proximo_control'): record.proximo_control = datos.get('proximo_control')
+                    prev_pre = (record.notes or '').strip()
+                    record.notes = f"{prev_pre}\n\n{nota_libre}".strip() if prev_pre else nota_libre
+                else:
+                    record = MedicalRecord(
+                        patient_id=patient.id,
+                        date=fecha,
+                        lab_date=datos.get('lab_date'),
+                        marca_balanza=datos.get('marca_balanza'),
+                        pa=datos.get('pa'),
+                        fc=parse_int(datos.get('fc')),
+                        height=altura_final,
+                        weight=parse_float(datos.get('weight')),
+                        waist=parse_float(datos.get('waist')),
+                        body_fat_pct=parse_float(datos.get('body_fat_pct')),
+                        body_fat_kg=parse_float(datos.get('body_fat_kg')),
+                        visceral_fat=parse_float(datos.get('visceral_fat')),
+                        muscle_mass_kg=parse_float(datos.get('muscle_mass_kg')),
+                        basal_metabolism=parse_float(datos.get('basal_metabolism')),
+                        hemoglobin=parse_float(datos.get('hemoglobin')),
+                        glucose=parse_float(datos.get('glucose')),
+                        insulin=parse_float(datos.get('insulin')),
+                        hba1c=parse_float(datos.get('hba1c')),
+                        triglycerides=parse_float(datos.get('triglycerides')),
+                        cholesterol_tot=parse_float(datos.get('cholesterol_tot')),
+                        hdl=parse_float(datos.get('hdl')),
+                        ldl=parse_float(datos.get('ldl')),
+                        vldl=parse_float(datos.get('vldl')),
+                        uric_acid=parse_float(datos.get('uric_acid')),
+                        got=parse_float(datos.get('got')),
+                        gpt=parse_float(datos.get('gpt')),
+                        fa=parse_float(datos.get('fa')),
+                        bili_tot=parse_float(datos.get('bili_tot')),
+                        bili_dir=parse_float(datos.get('bili_dir')),
+                        bili_ind=parse_float(datos.get('bili_ind')),
+                        urea=parse_float(datos.get('urea')),
+                        creatinine=parse_float(datos.get('creatinine')),
+                        tsh=parse_float(datos.get('tsh')),
+                        t4=parse_float(datos.get('t4')),
+                        t3=parse_float(datos.get('t3')),
+                        anti_tpo=parse_float(datos.get('anti_tpo')),
+                        vit_d=parse_float(datos.get('vit_d')),
+                        vit_b12=parse_float(datos.get('vit_b12')),
+                        iron=parse_float(datos.get('iron')),
+                        ferritin=parse_float(datos.get('ferritin')),
+                        calcium=parse_float(datos.get('calcium')),
+                        magnesium=parse_float(datos.get('magnesium')),
+                        phosphorus=parse_float(datos.get('phosphorus')),
+                        chlorine=parse_float(datos.get('chlorine')),
+                        platelets=parse_float(datos.get('platelets')),
+                        otros_laboratorios=datos.get('otros_laboratorios'),
+                        ecografia_abdominal=datos.get('ecografia_abdominal'),
+                        ecografia_tiroidea=datos.get('ecografia_tiroidea'),
+                        otros_estudios=datos.get('otros_estudios'),
+                        medications=datos.get('medications'),
+                        indicaciones_tratamiento=datos.get('indicaciones_tratamiento'),
+                        proximo_control=datos.get('proximo_control'),
+                        notes=nota_libre
+                    )
+                    db.session.add(record)
+
                 db.session.commit()
                 recalculate_deltas(patient.id)
 
@@ -1263,30 +1413,71 @@ def patient_detail(id):
     dates = [r.date for r in valid_records]
     hba1c_data = [r.hba1c for r in valid_records if r.hba1c]
     weight_data = [r.weight for r in valid_records if r.weight]
-    uso_ia = obtener_o_crear_uso_ia(current_user) if current_user else None
+    uso_ia = None if asistente_mode else (obtener_o_crear_uso_ia(current_user) if current_user else None)
+
+    # Ordenamiento seguro de laboratorios (evita Error 500 cuando hay lab_date=None)
+    lab_records_sorted = sorted(
+        [
+            r for r in all_records
+            if r.lab_date or r.otros_laboratorios or any(
+                getattr(r, f) is not None for f in (
+                    'hemoglobin', 'glucose', 'hba1c', 'urea', 'creatinine', 'got', 'gpt',
+                    'cholesterol_tot', 'hdl', 'ldl', 'triglycerides', 'uric_acid',
+                    'calcium', 'magnesium', 'tsh', 't4', 't3', 'anti_tpo', 'vit_d',
+                    'vit_b12', 'iron', 'ferritin', 'insulin'
+                )
+            )
+        ],
+        key=lambda x: (str(x.lab_date or x.date or ''), x.id)
+    )
+
+    today_preconsulta = next(
+        (
+            r for r in all_records
+            if r.date == today_str and any(
+                getattr(r, f) is not None for f in (
+                    'weight', 'height', 'pa', 'glucose', 'waist',
+                    'body_fat_pct', 'muscle_mass_pct', 'porcentaje_musculo',
+                    'visceral_fat', 'edad_metabolica'
+                )
+            )
+        ),
+        None
+    )
+
+    last_height = next((r.height for r in all_records if r.height), None)
+    active_tab = request.args.get('tab') or ('preconsulta' if asistente_mode else 'consulta')
 
     return render_template(
         'patient_detail.html',
         patient=patient,
         all_records=all_records,
+        lab_records_sorted=lab_records_sorted,
         last_record=last_record,
+        today_preconsulta=today_preconsulta,
+        last_height=last_height,
         valid_records=valid_records,
         dates=dates,
         hba1c_data=hba1c_data,
         weight_data=weight_data,
         today_str=today_str,
-        uso_ia=uso_ia
+        uso_ia=uso_ia,
+        is_asistente=asistente_mode,
+        active_tab=active_tab
     )
 
 # --- RUTA PARA SUBIR Y PREVISUALIZAR ARCHIVO WORD (.docx) O PDF (.pdf) ---
 @app.route('/patient/import_docx/<int:patient_id>', methods=['GET', 'POST'])
 @login_required
 def import_docx(patient_id):
+    current_user = get_current_user()
+    if is_asistente(current_user):
+        flash("No tiene permisos para importar historiales.", "warning")
+        return redirect(url_for('patient_detail', id=patient_id, tab='preconsulta'))
     patient = get_patient_for_current_user(patient_id)
     if not patient:
         flash("No tiene permisos para acceder a este paciente.", "warning")
         return redirect(url_for('index'))
-    current_user = get_current_user()
 
     session_key_text = f"docx_preview_text_{patient.id}"
     session_key_file = f"docx_preview_file_{patient.id}"
@@ -1595,12 +1786,15 @@ def new_record(patient_id):
 @app.route('/record/edit/<int:id>', methods=['GET', 'POST'])
 @login_required
 def edit_record(id):
+    current_user = get_current_user()
+    if is_asistente(current_user):
+        flash("No tiene permisos para editar consultas.", "warning")
+        return redirect(url_for('index'))
     record = MedicalRecord.query.get_or_404(id)
     patient = get_patient_for_current_user(record.patient_id)
     if not patient:
         flash("No tiene permisos para editar este registro.", "warning")
         return redirect(url_for('index'))
-    current_user = get_current_user()
     if request.method == 'POST':
         old_notes = (record.notes or "").strip()
         new_notes = (request.form.get('notes') or "").strip()
@@ -1718,6 +1912,10 @@ def edit_record(id):
 @app.route('/record/delete/<int:id>', methods=['POST'])
 @login_required
 def delete_record(id):
+    current_user = get_current_user()
+    if is_asistente(current_user):
+        flash("No tiene permisos para eliminar consultas.", "warning")
+        return redirect(url_for('index'))
     record = MedicalRecord.query.get_or_404(id)
     patient = get_patient_for_current_user(record.patient_id)
     if not patient:
@@ -1732,6 +1930,10 @@ def delete_record(id):
 @app.route('/treatment/edit/<int:patient_id>', methods=['GET', 'POST'])
 @login_required
 def edit_treatment(patient_id):
+    current_user = get_current_user()
+    if is_asistente(current_user):
+        flash("No tiene permisos para editar tratamientos.", "warning")
+        return redirect(url_for('patient_detail', id=patient_id, tab='preconsulta'))
     patient = get_patient_for_current_user(patient_id)
     if not patient:
         flash("No tiene permisos para acceder a este paciente.", "warning")
@@ -1776,6 +1978,9 @@ def edit_treatment(patient_id):
 @login_required
 def export_excel():
     current_user = get_current_user()
+    if is_asistente(current_user):
+        flash("No tiene permisos para exportar la planilla general.", "warning")
+        return redirect(url_for('index'))
     output = io.StringIO()
     writer = csv.writer(output)
     headers_csv = [
@@ -1792,7 +1997,7 @@ def export_excel():
     if current_user and current_user.username == 'admin':
         patients = Patient.query.all()
     elif current_user:
-        patients = Patient.query.filter_by(user_id=current_user.id).all()
+        patients = Patient.query.filter_by(user_id=get_effective_doctor_id(current_user)).all()
     else:
         patients = []
     for p in patients:
