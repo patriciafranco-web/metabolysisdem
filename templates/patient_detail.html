@@ -440,7 +440,7 @@
         {% endif %}
 
         <!-- ========================================================== -->
-        <!-- PESTANA PRECONSULTA (ASISTENTE / CARGA RAPIDA)             -->
+        <!-- PESTANA PRECONSULTA (ASISTENTE / CARGA RAPIDA + HISTORIAL) -->
         <!-- ========================================================== -->
         <div class="tab-pane fade {% if active_tab == 'preconsulta' %}show active{% endif %}" id="preconsulta" role="tabpanel">
             <div class="card p-4">
@@ -513,6 +513,56 @@
                         </div>
                     </div>
                 </form>
+
+                <hr class="border-secondary my-4">
+                <h6 class="text-warning fw-bold mb-3">Historial de Preconsultas por Fecha</h6>
+                {% set pre_records = [] %}
+                {% for r in history_records %}
+                    {% if r.weight is not none or r.height is not none or r.body_fat_pct is not none or r.muscle_mass_pct is not none or r.visceral_fat is not none or r.edad_metabolica is not none or r.waist is not none or r.pa or r.glucose is not none %}
+                        {% set _ = pre_records.append(r) %}
+                    {% endif %}
+                {% endfor %}
+
+                {% if pre_records %}
+                <div class="table-responsive">
+                    <table class="table table-dark table-striped table-bordered table-hover align-middle text-center planilla-table mb-0">
+                        <thead class="table-secondary text-dark">
+                            <tr>
+                                <th>Fecha</th>
+                                <th>Peso (kg)</th>
+                                <th>Talla (cm)</th>
+                                <th>IMC</th>
+                                <th>% Grasa</th>
+                                <th>% Músculo</th>
+                                <th>G. Visceral</th>
+                                <th>Edad Met.</th>
+                                <th>Cintura (cm)</th>
+                                <th>PA</th>
+                                <th>Glicemia</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for r in pre_records %}
+                            <tr>
+                                <td class="fw-bold text-warning text-nowrap">{{ r.date }}</td>
+                                <td class="fw-bold">{{ r.weight if r.weight is not none else '-' }}</td>
+                                <td>{{ r.height if r.height is not none else '-' }}</td>
+                                <td class="text-info fw-bold">{{ r.bmi if r.bmi else '-' }}</td>
+                                <td>{{ (r.body_fat_pct ~ '%') if r.body_fat_pct is not none else '-' }}</td>
+                                <td>{{ (r.muscle_mass_pct ~ '%') if r.muscle_mass_pct is not none else '-' }}</td>
+                                <td>{{ r.visceral_fat if r.visceral_fat is not none else '-' }}</td>
+                                <td>{{ r.edad_metabolica if r.edad_metabolica is not none else '-' }}</td>
+                                <td>{{ r.waist if r.waist is not none else '-' }}</td>
+                                <td>{{ r.pa or '-' }}</td>
+                                <td>{{ r.glucose if r.glucose is not none else '-' }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="text-muted text-center py-3 mb-0">Aún no hay registros de preconsulta para este paciente.</p>
+                {% endif %}
             </div>
         </div>
 
