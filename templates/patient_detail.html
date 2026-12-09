@@ -640,7 +640,7 @@
 
                 {% if all_records %}
 
-                <!-- SUB-VISTA 1: PESO / IMC / CINTURA -->
+                <!-- SUB-VISTA 1: PESO / COMPOSICION CORPORAL / CINTURA -->
                 <div id="vistaAntropoContainer" class="table-responsive">
                     <table class="table table-dark table-striped table-bordered table-hover align-middle text-center planilla-table">
                         <thead class="table-secondary text-dark">
@@ -648,16 +648,21 @@
                                 <th>Fecha</th>
                                 <th>Peso (kg)</th>
                                 <th>Dif. Peso</th>
+                                <th>Talla (cm)</th>
                                 <th>IMC</th>
+                                <th>% Grasa</th>
+                                <th>% Músculo</th>
+                                <th>G. Visceral</th>
+                                <th>Edad Met.</th>
+                                <th>Cintura (cm)</th>
                                 <th>PA</th>
-                                <th>Cintura</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for r in history_records %}
                             <tr>
                                 <td class="fw-bold text-warning text-nowrap">{{ r.date }}</td>
-                                <td class="fw-bold">{{ r.weight or '-' }}</td>
+                                <td class="fw-bold">{{ r.weight if r.weight is not none else '-' }}</td>
                                 <td>
                                     {% if r.weight_lost %}
                                         {% if r.weight_lost > 0 %}
@@ -669,9 +674,14 @@
                                         {% endif %}
                                     {% else %}-{% endif %}
                                 </td>
-                                <td>{{ r.bmi or '-' }}</td>
+                                <td>{{ r.height if r.height is not none else '-' }}</td>
+                                <td class="text-info fw-bold">{{ r.bmi if r.bmi else '-' }}</td>
+                                <td>{{ (r.body_fat_pct ~ '%') if r.body_fat_pct is not none else '-' }}</td>
+                                <td>{{ (r.muscle_mass_pct ~ '%') if r.muscle_mass_pct is not none else '-' }}</td>
+                                <td>{{ r.visceral_fat if r.visceral_fat is not none else '-' }}</td>
+                                <td>{{ r.edad_metabolica if r.edad_metabolica is not none else '-' }}</td>
+                                <td>{{ r.waist if r.waist is not none else '-' }}</td>
                                 <td>{{ r.pa or '-' }}</td>
-                                <td>{{ r.waist or '-' }}</td>
                             </tr>
                             {% endfor %}
                         </tbody>
