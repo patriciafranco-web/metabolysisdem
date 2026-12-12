@@ -2372,6 +2372,366 @@ def admin_uso_ia():
     </html>
     """
     return html
+@app.route('/admin/backup_db')
+@login_required
+def admin_backup_db():
+    current_user = get_current_user()
+    if not current_user or current_user.username != 'admin':
+        flash("Solo el administrador puede descargar respaldos.", "warning")
+        return redirect(url_for('index'))
+
+    db_path = os.path.join(DATA_DIR, 'metabolisys_pro.db')
+    if not os.path.exists(db_path):
+        flash("No se encontró el archivo de base de datos.", "danger")
+        return redirect(url_for('admin_panel'))
+
+    fecha_hoy = datetime.now().strftime('%Y%m%d_%H%M')
+    return send_file(
+        db_path,
+        as_attachment=True,
+        download_name=f"backup_metabolisys_{fecha_hoy}.db"
+    )
+
+@app.route('/admin/uso_ia')
+@login_required
+def admin_uso_ia():
+    return redirect(url_for('admin_panel'))
+
+@app.route('/admin', methods=['GET', 'POST'])
+@login_required
+def admin_panel():
+    from flask import get_flashed_messages
+    current_user = get_current_user()
+    if not current_user or current_user.username != 'admin':
+        flash("Solo el administrador puede acceder al panel de control.", "warning")
+        return redirect(url_for('index'))
+
+    if request.method == 'POST':
+        action = (request.form.get('action') or '').strip()
+
+        if action == 'create_user':
+            username = (request.form.get('username') or '').strip().lower()
+            full_name = (request.form.get('full_name') or '').strip()
+            password = (request.form.get('password') or '').strip()
+            role = (request.form.get('role') or 'medico').strip().lower()
+            plan_name = (request.form.get('plan_name') or 'basico').strip().lower()
+            days_valid = parse_int(request.form.get('days_valid'))
+            doctor_id = parse_int(request.form.get('doctor_id'))
+
+            if not username or not password:
+                flash("Usuario y contraseña son obligatorios.", "warning")
+            elif User.query.filter_by(username=username).first():
+                flash(f"El usuario '{username}' ya existe.", "danger")
+            else:
+                exp_str = (date.today() + timedelta(days=days_valid)).strftime('%Y-%m-%d') if days_valid and days_valid > 0 else None
+                limit_ia = 0 if role == 'asistente' else PLAN_LIMITS_IA.get(plan_name, 250)
+                nuevo = User(
+                    username=username,
+                    full_name=full_name or username,
+                    password_hash=generate_password_hash(password, method='pbkdf2:sha256'),
+                    expiry_date=None if role == 'asistente' else exp_str,
+                    plan_name='asistente' if role == 'asistente' else plan_name,
+                    monthly_ai_limit=limit_ia,
+                    role=role,
+                    doctor_id=doctor_id if role == 'asistente' else None
+                )
+                db.session.add(nuevo)
+                db.session.commit()
+                flash(f"✅ Usuario '{username}' creado correctamente.", "success")
+            return redirect(url_for('admin_panel'))
+
+        target_id = parse_int(request.form.get('user_id'))
+        target_user = User.query.get(target_id) if target_id else None
+        if not target_user or target_user.username == 'admin':
+            flash("Usuario no válido.", "warning")
+            return redirect(url_for('admin_panel'))
+
+        nombre_u = target_user.full_name or target_user.username
+
+        if action in ('renew_30', 'renew_7'):
+            dias = 30 if action == 'renew_30' else 7
+            base_date = date.today()
+            if target_user.expiry_date:
+                try:
+                    actual_exp = datetime.strptime(target_user.expiry_date, '%Y-%m-%d').date()
+                    if actual_exp > base_date:
+                        base_date = actual_exp
+                except Exception:
+                    pass
+            nueva_exp = (base_date + timedelta(days=dias)).strftime('%Y-%m-%d')
+            target_user.expiry_date = nueva_exp
+            db.session.commit()
+            flash(f"✅ {nombre_u} renovado +{dias} días (vence el {nueva_exp}).", "success")
+
+        elif action == 'suspend':
+            ayer = (date.today() - timedelta(days=1)).strftime('%Y-%m-%d')
+            target_user.expiry_date = ayer
+            db.session.commit()
+            flash(f"⛔ Cuenta de {nombre_u} suspendida.", "warning")
+
+        elif action == 'change_plan':
+            nuevo_plan = (request.form.get('plan_name') or 'basico').strip().lower()
+            nuevo_limite = PLAN_LIMITS_IA.get(nuevo_plan, 250)
+            target_user.plan_name = nuevo_plan
+            target_user.monthly_ai_limit = nuevo_limite
+            uso = obtener_o_crear_uso_ia(target_user)
+            uso.monthly_limit = nuevo_limite
+            db.session.commit()
+            flash(f"✅ Plan de {nombre_u} actualizado a {nuevo_plan.capitalize()} ({nuevo_limite} IA/mes).", "success")
+
+        elif action == 'add_ia':
+            extra = parse_int(request.form.get('extra_amount')) or 0
+            if extra > 0:
+                uso = obtener_o_crear_uso_ia(target_user)
+                nuevo_limite = _limite_ia_usuario(target_user) + extra
+                target_user.monthly_ai_limit = nuevo_limite
+                uso.monthly_limit = nuevo_limite
+                uso.updated_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                db.session.commit()
+                flash(f"✅ Se agregaron +{extra} extracciones a {nombre_u} (límite: {nuevo_limite}).", "success")
+
+        elif action == 'reset_ia':
+            uso = obtener_o_crear_uso_ia(target_user)
+            uso.extractions_count = 0
+            uso.updated_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            db.session.commit()
+            flash(f"✅ Contador de IA de {nombre_u} reseteado a 0.", "success")
+
+        elif action == 'reset_pw':
+            nueva_pw = (request.form.get('new_password') or '').strip()
+            if len(nueva_pw) >= 4:
+                target_user.password_hash = generate_password_hash(nueva_pw, method='pbkdf2:sha256')
+                db.session.commit()
+                flash(f"🔑 Contraseña de {nombre_u} actualizada.", "success")
+            else:
+                flash("La contraseña debe tener al menos 4 caracteres.", "warning")
+
+        return redirect(url_for('admin_panel'))
+
+    ym = date.today().strftime('%Y-%m')
+    hoy = date.today()
+    usuarios = User.query.filter(User.username != 'admin').order_by(User.role.desc(), User.full_name.asc()).all()
+    medicos = [u for u in usuarios if (u.role or 'medico') != 'asistente']
+    medicos_map = {m.id: (m.full_name or m.username) for m in medicos}
+
+    mensajes_html = ""
+    for cat, msg in get_flashed_messages(with_categories=True):
+        mensajes_html += f'<div class="alert alert-{cat} py-2 small">{msg}</div>'
+
+    last_ia_error = session.get('last_ia_error', '')
+    error_ia_html = (
+        f'<div class="alert alert-danger py-2 small"><strong>Último error de IA registrado:</strong> {last_ia_error}</div>'
+        if last_ia_error else
+        '<div class="alert alert-success py-2 small"><strong>Estado IA:</strong> Sin errores recientes en sesión.</div>'
+    )
+
+    opciones_medicos = "".join(
+        f'<option value="{m.id}">{m.full_name or m.username}</option>' for m in medicos
+    )
+
+    filas = []
+    for u in usuarios:
+        es_asist = (u.role or '').lower() == 'asistente'
+        nombre = u.full_name or u.username
+
+        if es_asist:
+            doc_nombre = medicos_map.get(u.doctor_id, 'Sin vincular')
+            plan_col = f'<span class="badge bg-info text-dark">Asistente</span><br><small class="text-secondary">{doc_nombre}</small>'
+            ia_col = '<span class="text-secondary">No usa IA</span>'
+            stats_col = '-'
+            exp_col = '<span class="badge bg-secondary">Activa</span>'
+            acciones_ia = ''
+        else:
+            uso = obtener_o_crear_uso_ia(u)
+            usadas = uso.extractions_count or 0
+            limite = uso.monthly_limit or 250
+            restantes = max(0, limite - usadas)
+
+            cant_pac = Patient.query.filter_by(user_id=u.id).count()
+            cant_rec = db.session.query(MedicalRecord).join(Patient).filter(Patient.user_id == u.id).count()
+            stats_col = f'<span class="badge bg-dark border border-secondary">{cant_pac} pac.</span><br><small class="text-secondary">{cant_rec} cons.</small>'
+
+            # Estado de vencimiento
+            exp_badge = '<span class="badge bg-success">Sin venc.</span>'
+            if u.expiry_date:
+                try:
+                    exp_d = datetime.strptime(u.expiry_date, '%Y-%m-%d').date()
+                    if exp_d < hoy:
+                        exp_badge = f'<span class="badge bg-danger">Vencida</span><br><small>{u.expiry_date}</small>'
+                    elif (exp_d - hoy).days <= 5:
+                        exp_badge = f'<span class="badge bg-warning text-dark">Por vencer</span><br><small>{u.expiry_date}</small>'
+                    else:
+                        exp_badge = f'<span class="badge bg-success">Activa</span><br><small>{u.expiry_date}</small>'
+                except Exception:
+                    exp_badge = f'<small>{u.expiry_date}</small>'
+            exp_col = exp_badge
+
+            plan_actual = (u.plan_name or 'basico').lower()
+            plan_col = f"""
+                <form method="POST" class="d-flex gap-1 justify-content-center m-0">
+                    <input type="hidden" name="user_id" value="{u.id}">
+                    <input type="hidden" name="action" value="change_plan">
+                    <select name="plan_name" class="form-select form-select-sm bg-dark text-white border-secondary" style="width:110px;">
+                        <option value="basico" {'selected' if plan_actual=='basico' else ''}>Básico</option>
+                        <option value="profesional" {'selected' if plan_actual=='profesional' else ''}>Profesional</option>
+                        <option value="clinica" {'selected' if plan_actual=='clinica' else ''}>Clínica</option>
+                    </select>
+                    <button type="submit" class="btn btn-outline-light btn-sm">OK</button>
+                </form>
+            """
+
+            ia_col = f'<div style="color:#ffb703;font-weight:bold;">{usadas} / {limite}</div><small style="color:#2ecc71;">Quedan {restantes}</small>'
+            acciones_ia = f"""
+                <form method="POST" class="d-flex gap-1 m-0">
+                    <input type="hidden" name="user_id" value="{u.id}">
+                    <input type="hidden" name="action" value="add_ia">
+                    <input type="number" name="extra_amount" value="100" min="1" class="form-control form-control-sm bg-dark text-white border-secondary" style="width:65px;" required>
+                    <button type="submit" class="btn btn-outline-info btn-sm">+IA</button>
+                </form>
+                <form method="POST" class="m-0" onsubmit="return confirm('¿Resetear IA a 0 para {nombre}?');">
+                    <input type="hidden" name="user_id" value="{u.id}">
+                    <input type="hidden" name="action" value="reset_ia">
+                    <button type="submit" class="btn btn-outline-warning btn-sm">0 IA</button>
+                </form>
+                <form method="POST" class="m-0">
+                    <input type="hidden" name="user_id" value="{u.id}">
+                    <input type="hidden" name="action" value="renew_30">
+                    <button type="submit" class="btn btn-outline-success btn-sm">+30d</button>
+                </form>
+                <form method="POST" class="m-0">
+                    <input type="hidden" name="user_id" value="{u.id}">
+                    <input type="hidden" name="action" value="renew_7">
+                    <button type="submit" class="btn btn-outline-secondary btn-sm">+7d</button>
+                </form>
+                <form method="POST" class="m-0" onsubmit="return confirm('¿Suspender acceso a {nombre}?');">
+                    <input type="hidden" name="user_id" value="{u.id}">
+                    <input type="hidden" name="action" value="suspend">
+                    <button type="submit" class="btn btn-outline-danger btn-sm">Susp.</button>
+                </form>
+            """
+
+        filas.append(f"""
+            <tr>
+                <td class="text-start"><strong>{nombre}</strong><br><small class="text-secondary">{u.username}</small></td>
+                <td>{plan_col}</td>
+                <td>{exp_col}</td>
+                <td>{ia_col}</td>
+                <td>{stats_col}</td>
+                <td>
+                    <div class="d-flex flex-wrap gap-1 justify-content-center align-items-center">
+                        {acciones_ia}
+                        <form method="POST" class="d-flex gap-1 m-0">
+                            <input type="hidden" name="user_id" value="{u.id}">
+                            <input type="hidden" name="action" value="reset_pw">
+                            <input type="text" name="new_password" placeholder="Nueva clave" class="form-control form-control-sm bg-dark text-white border-secondary" style="width:95px;" required>
+                            <button type="submit" class="btn btn-outline-light btn-sm">Clave</button>
+                        </form>
+                    </div>
+                </td>
+            </tr>
+        """)
+
+    html = f"""
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Panel Admin - METABOLISYS</title>
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    </head>
+    <body style="background:#121212;color:#f8f9fa;" class="p-3 p-md-4">
+        <div class="container-fluid" style="max-width: 1380px;">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                <div>
+                    <h4 class="text-warning fw-bold m-0">Panel de Administración - METABOLISYS</h4>
+                    <small class="text-secondary">Mes en curso: {ym}</small>
+                </div>
+                <div class="d-flex gap-2 flex-wrap">
+                    <a href="{url_for('admin_backup_db')}" class="btn btn-success btn-sm fw-bold">Descargar Backup (.db)</a>
+                    <a href="{url_for('unificar_fragmentados')}" class="btn btn-outline-warning btn-sm" onclick="return confirm('¿Unificar registros fragmentados en la base de datos?');">Unificar Fragmentados</a>
+                    <a href="{url_for('index')}" class="btn btn-outline-secondary btn-sm">Volver a Pacientes</a>
+                </div>
+            </div>
+
+            {mensajes_html}
+            {error_ia_html}
+
+            <!-- CREAR NUEVO USUARIO -->
+            <div class="card bg-dark border-secondary p-3 mb-4">
+                <h6 class="text-info fw-bold mb-3">Crear Nueva Doctora o Asistente</h6>
+                <form method="POST" class="row g-2 align-items-end">
+                    <input type="hidden" name="action" value="create_user">
+                    <div class="col-md-2">
+                        <label class="form-label small text-light mb-1">Usuario</label>
+                        <input type="text" name="username" class="form-control form-control-sm bg-black text-white border-secondary" placeholder="ej: dra.perez" required>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small text-light mb-1">Nombre Completo</label>
+                        <input type="text" name="full_name" class="form-control form-control-sm bg-black text-white border-secondary" placeholder="Dra. Ana Pérez" required>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small text-light mb-1">Contraseña</label>
+                        <input type="text" name="password" class="form-control form-control-sm bg-black text-white border-secondary" placeholder="clave123" required>
+                    </div>
+                    <div class="col-md-1">
+                        <label class="form-label small text-light mb-1">Rol</label>
+                        <select name="role" class="form-select form-select-sm bg-black text-white border-secondary">
+                            <option value="medico">Médico</option>
+                            <option value="asistente">Asistente</option>
+                        </select>
+                    </div>
+                    <div class="col-md-1">
+                        <label class="form-label small text-light mb-1">Plan</label>
+                        <select name="plan_name" class="form-select form-select-sm bg-black text-white border-secondary">
+                            <option value="basico">Básico</option>
+                            <option value="profesional">Pro</option>
+                            <option value="clinica">Clínica</option>
+                        </select>
+                    </div>
+                    <div class="col-md-1">
+                        <label class="form-label small text-light mb-1">Días</label>
+                        <input type="number" name="days_valid" value="30" min="1" class="form-control form-control-sm bg-black text-white border-secondary">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small text-light mb-1">Si es Asistente, vincular a:</label>
+                        <select name="doctor_id" class="form-select form-select-sm bg-black text-white border-secondary">
+                            <option value="">-- Ninguno --</option>
+                            {opciones_medicos}
+                        </select>
+                    </div>
+                    <div class="col-md-1">
+                        <button type="submit" class="btn btn-info text-dark fw-bold btn-sm w-100">Crear</button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- TABLA DE USUARIOS -->
+            <div class="card bg-dark border-secondary p-3">
+                <h6 class="text-warning fw-bold mb-3">Doctoras, Asistentes y Consumo de IA</h6>
+                <div class="table-responsive">
+                    <table class="table table-dark table-striped table-bordered align-middle text-center small mb-0">
+                        <thead class="table-secondary text-dark">
+                            <tr>
+                                <th>Usuario</th>
+                                <th>Plan / Rol</th>
+                                <th>Estado</th>
+                                <th>Uso IA ({ym})</th>
+                                <th>Actividad</th>
+                                <th>Acciones Rápidas</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {''.join(filas) if filas else '<tr><td colspan="6">No hay usuarios registrados.</td></tr>'}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </body>
+    </html>
+    """
+    return html
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000, debug=True)
