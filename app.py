@@ -2275,6 +2275,43 @@ def admin_backup_db():
 def admin_uso_ia():
     return redirect(url_for('admin_panel'))
 
+WHATSAPP_SOPORTE = "595981047851"
+
+@app.context_processor
+def inject_avisos_suscripcion():
+    user = get_current_user()
+    if not user or user.username == 'admin' or is_asistente(user):
+        return dict(aviso_vencimiento=None, aviso_ia_baja=None, whatsapp_soporte=WHATSAPP_SOPORTE)
+
+    aviso_vencimiento = None
+    if user.expiry_date:
+        try:
+            exp_d = datetime.strptime(user.expiry_date, '%Y-%m-%d').date()
+            dias_restantes = (exp_d - date.today()).days
+            if 0 <= dias_restantes <= 3:
+                aviso_vencimiento = {
+                    'dias': dias_restantes,
+                    'fecha': user.expiry_date
+                }
+        except Exception:
+            pass
+
+    aviso_ia_baja = None
+    uso = obtener_o_crear_uso_ia(user)
+    restantes = max(0, (uso.monthly_limit or 250) - (uso.extractions_count or 0))
+    if restantes <= 20:
+        aviso_ia_baja = {
+            'restantes': restantes,
+            'usadas': uso.extractions_count or 0,
+            'limite': uso.monthly_limit or 250
+        }
+
+    return dict(
+        aviso_vencimiento=aviso_vencimiento,
+        aviso_ia_baja=aviso_ia_baja,
+        whatsapp_soporte=WHATSAPP_SOPORTE
+    )
+
 @app.route('/admin', methods=['GET', 'POST'])
 @login_required
 def admin_panel():
@@ -2326,7 +2363,27 @@ def admin_panel():
 
         nombre_u = target_user.full_name or target_user.username
 
-        if action in ('renew_30', 'renew_7'):
+        if action == 'edit_user':
+            nuevo_nombre = (request.form.get('full_name') or '').strip()
+            nueva_fecha = (request.form.get('expiry_date') or '').strip()
+            if nuevo_nombre:
+                target_user.full_name = nuevo_nombre
+            target_user.expiry_date = nueva_fecha if nueva_fecha else None
+            db.session.commit()
+            flash(f"✅ Datos de {target_user.full_name} actualizados (vence: {target_user.expiry_date or 'Sin vencimiento'}).", "success")
+
+        elif action == 'delete_user':
+            cant_pac = Patient.query.filter_by(user_id=target_user.id).count()
+            if cant_pac > 0:
+                flash(f"⚠️ No se puede eliminar a {nombre_u} porque tiene {cant_pac} paciente(s) cargados. Usá 'Susp.' en su lugar.", "danger")
+            else:
+                AiUsageLog.query.filter_by(user_id=target_user.id).delete()
+                User.query.filter_by(doctor_id=target_user.id).update({User.doctor_id: None}, synchronize_session=False)
+                db.session.delete(target_user)
+                db.session.commit()
+                flash(f"🗑️ Usuario '{target_user.username}' eliminado permanentemente.", "info")
+
+        elif action in ('renew_30', 'renew_7'):
             dias = 30 if action == 'renew_30' else 7
             base_date = date.today()
             if target_user.expiry_date:
@@ -2391,6 +2448,7 @@ def admin_panel():
     usuarios = User.query.filter(User.username != 'admin').order_by(User.role.desc(), User.full_name.asc()).all()
     medicos = [u for u in usuarios if (u.role or 'medico') != 'asistente']
     medicos_map = {m.id: (m.full_name or m.username) for m in medicos}
+    usuarios_map = {u.id: (u.full_name or u.username) for u in usuarios}
 
     mensajes_html = ""
     for cat, msg in get_flashed_messages(with_categories=True):
@@ -2411,6 +2469,7 @@ def admin_panel():
     for u in usuarios:
         es_asist = (u.role or '').lower() == 'asistente'
         nombre = u.full_name or u.username
+        cant_pac = 0 if es_asist else Patient.query.filter_by(user_id=u.id).count()
 
         if es_asist:
             doc_nombre = medicos_map.get(u.doctor_id, 'Sin vincular')
@@ -2425,18 +2484,16 @@ def admin_panel():
             limite = uso.monthly_limit or 250
             restantes = max(0, limite - usadas)
 
-            cant_pac = Patient.query.filter_by(user_id=u.id).count()
             cant_rec = db.session.query(MedicalRecord).join(Patient).filter(Patient.user_id == u.id).count()
             stats_col = f'<span class="badge bg-dark border border-secondary">{cant_pac} pac.</span><br><small class="text-secondary">{cant_rec} cons.</small>'
 
-            # Estado de vencimiento
             exp_badge = '<span class="badge bg-success">Sin venc.</span>'
             if u.expiry_date:
                 try:
                     exp_d = datetime.strptime(u.expiry_date, '%Y-%m-%d').date()
                     if exp_d < hoy:
                         exp_badge = f'<span class="badge bg-danger">Vencida</span><br><small>{u.expiry_date}</small>'
-                    elif (exp_d - hoy).days <= 5:
+                    elif (exp_d - hoy).days <= 3:
                         exp_badge = f'<span class="badge bg-warning text-dark">Por vencer</span><br><small>{u.expiry_date}</small>'
                     else:
                         exp_badge = f'<span class="badge bg-success">Activa</span><br><small>{u.expiry_date}</small>'
@@ -2488,9 +2545,28 @@ def admin_panel():
                 </form>
             """
 
+        btn_borrar = f"""
+            <form method="POST" class="m-0" onsubmit="return confirm('¿Eliminar PERMANENTEMENTE la cuenta {u.username}?');">
+                <input type="hidden" name="user_id" value="{u.id}">
+                <input type="hidden" name="action" value="delete_user">
+                <button type="submit" class="btn btn-danger btn-sm" title="Eliminar cuenta (solo si no tiene pacientes)">🗑️</button>
+            </form>
+        """ if cant_pac == 0 else ""
+
         filas.append(f"""
             <tr>
-                <td class="text-start"><strong>{nombre}</strong><br><small class="text-secondary">{u.username}</small></td>
+                <td class="text-start">
+                    <form method="POST" class="d-flex flex-column gap-1 m-0">
+                        <input type="hidden" name="user_id" value="{u.id}">
+                        <input type="hidden" name="action" value="edit_user">
+                        <div class="d-flex gap-1">
+                            <input type="text" name="full_name" value="{nombre}" class="form-control form-control-sm bg-black text-white border-secondary fw-bold" style="min-width:150px;">
+                            <input type="date" name="expiry_date" value="{u.expiry_date or ''}" class="form-control form-control-sm bg-black text-white border-secondary" style="width:130px;" title="Fecha exacta de vencimiento">
+                            <button type="submit" class="btn btn-outline-info btn-sm" title="Guardar nombre y fecha">💾</button>
+                        </div>
+                        <small class="text-secondary">{u.username}</small>
+                    </form>
+                </td>
                 <td>{plan_col}</td>
                 <td>{exp_col}</td>
                 <td>{ia_col}</td>
@@ -2504,8 +2580,26 @@ def admin_panel():
                             <input type="text" name="new_password" placeholder="Nueva clave" class="form-control form-control-sm bg-dark text-white border-secondary" style="width:95px;" required>
                             <button type="submit" class="btn btn-outline-light btn-sm">Clave</button>
                         </form>
+                        {btn_borrar}
                     </div>
                 </td>
+            </tr>
+        """)
+
+    logs_ia = AiUsageLog.query.order_by(AiUsageLog.year_month.desc(), AiUsageLog.extractions_count.desc()).all()
+    filas_historial = []
+    for log in logs_ia:
+        if log.user_id not in usuarios_map:
+            continue
+        pct = round(((log.extractions_count or 0) / (log.monthly_limit or 1)) * 100)
+        badge_pct = "bg-danger" if pct >= 90 else ("bg-warning text-dark" if pct >= 70 else "bg-success")
+        filas_historial.append(f"""
+            <tr>
+                <td class="fw-bold text-info">{log.year_month}</td>
+                <td class="text-start">{usuarios_map[log.user_id]}</td>
+                <td class="fw-bold">{log.extractions_count or 0} / {log.monthly_limit or 250}</td>
+                <td><span class="badge {badge_pct}">{pct}%</span></td>
+                <td class="text-secondary">{log.updated_at or '-'}</td>
             </tr>
         """)
 
@@ -2516,10 +2610,10 @@ def admin_panel():
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Panel Admin - METABOLISYS</title>
-        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+        <link href="[https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css](https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css)" rel="stylesheet">
     </head>
     <body style="background:#121212;color:#f8f9fa;" class="p-3 p-md-4">
-        <div class="container-fluid" style="max-width: 1380px;">
+        <div class="container-fluid" style="max-width: 1420px;">
             <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
                 <div>
                     <h4 class="text-warning fw-bold m-0">Panel de Administración - METABOLISYS</h4>
@@ -2585,13 +2679,13 @@ def admin_panel():
             </div>
 
             <!-- TABLA DE USUARIOS -->
-            <div class="card bg-dark border-secondary p-3">
+            <div class="card bg-dark border-secondary p-3 mb-4">
                 <h6 class="text-warning fw-bold mb-3">Doctoras, Asistentes y Consumo de IA</h6>
                 <div class="table-responsive">
                     <table class="table table-dark table-striped table-bordered align-middle text-center small mb-0">
                         <thead class="table-secondary text-dark">
                             <tr>
-                                <th>Usuario</th>
+                                <th>Usuario (Editar Nombre / Vencimiento)</th>
                                 <th>Plan / Rol</th>
                                 <th>Estado</th>
                                 <th>Uso IA ({ym})</th>
@@ -2601,6 +2695,27 @@ def admin_panel():
                         </thead>
                         <tbody>
                             {''.join(filas) if filas else '<tr><td colspan="6">No hay usuarios registrados.</td></tr>'}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- HISTORIAL DE CONSUMO IA POR MES -->
+            <div class="card bg-dark border-secondary p-3">
+                <h6 class="text-info fw-bold mb-3">Historial de Consumo IA por Mes</h6>
+                <div class="table-responsive">
+                    <table class="table table-dark table-striped table-bordered align-middle text-center small mb-0">
+                        <thead class="table-secondary text-dark">
+                            <tr>
+                                <th>Mes</th>
+                                <th>Profesional</th>
+                                <th>Usadas / Límite</th>
+                                <th>% Uso</th>
+                                <th>Última actualización</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {''.join(filas_historial) if filas_historial else '<tr><td colspan="5">Todavía no hay historial de consumo IA.</td></tr>'}
                         </tbody>
                     </table>
                 </div>
