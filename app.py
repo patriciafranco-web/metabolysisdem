@@ -2516,7 +2516,7 @@ def admin_panel():
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Panel Admin - METABOLISYS</title>
-        <link href="[https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css](https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css)" rel="stylesheet">
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     </head>
     <body style="background:#121212;color:#f8f9fa;" class="p-3 p-md-4">
         <div class="container-fluid" style="max-width: 1380px;">
