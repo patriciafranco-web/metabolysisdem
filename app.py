@@ -2250,128 +2250,6 @@ def unificar_fragmentados():
     )
     return redirect(url_for('index'))
 
-@app.route('/admin/uso_ia', methods=['GET', 'POST'])
-@login_required
-def admin_uso_ia():
-    current_user = get_current_user()
-    if not current_user or current_user.username != 'admin':
-        flash("Solo el administrador puede gestionar el consumo de IA.", "warning")
-        return redirect(url_for('index'))
-
-    if request.method == 'POST':
-        target_id = parse_int(request.form.get('user_id'))
-        action = (request.form.get('action') or '').strip()
-        target_user = User.query.get(target_id) if target_id else None
-
-        if not target_user or target_user.username == 'admin':
-            flash("Usuario no válido.", "warning")
-            return redirect(url_for('admin_uso_ia'))
-
-        uso = obtener_o_crear_uso_ia(target_user)
-
-        if action == 'reset':
-            uso.extractions_count = 0
-            uso.updated_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-            db.session.commit()
-            flash(f"✅ Contador de {target_user.full_name or target_user.username} reseteado a 0.", "success")
-
-        elif action == 'add':
-            extra = parse_int(request.form.get('extra_amount')) or 0
-            if extra > 0:
-                nuevo_limite = _limite_ia_usuario(target_user) + extra
-                target_user.monthly_ai_limit = nuevo_limite
-                uso.monthly_limit = nuevo_limite
-                uso.updated_at = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-                db.session.commit()
-                flash(f"✅ Se agregaron +{extra} extracciones a {target_user.full_name or target_user.username} (nuevo límite: {nuevo_limite}).", "success")
-            else:
-                flash("Ingresá una cantidad mayor a 0.", "warning")
-
-        return redirect(url_for('admin_uso_ia'))
-
-    ym = date.today().strftime('%Y-%m')
-    medicos = User.query.filter(
-        User.username != 'admin',
-        (User.role.is_(None)) | (User.role != 'asistente')
-    ).order_by(User.full_name.asc()).all()
-
-    mensajes_html = ""
-    for cat, msg in session.get('_flashes', []):
-        pass
-    from flask import get_flashed_messages
-    for cat, msg in get_flashed_messages(with_categories=True):
-        mensajes_html += f'<div class="alert alert-{cat} py-2 small">{msg}</div>'
-
-    filas = []
-    for u in medicos:
-        uso = obtener_o_crear_uso_ia(u)
-        usadas = uso.extractions_count or 0
-        limite = uso.monthly_limit or 250
-        restantes = max(0, limite - usadas)
-        nombre = u.full_name or u.username
-        filas.append(f"""
-            <tr>
-                <td class="text-start"><strong>{nombre}</strong><br><small style="color:#adb5bd;">{u.username}</small></td>
-                <td>{(u.plan_name or 'basico').capitalize()}</td>
-                <td style="color:#ffb703;font-weight:bold;">{usadas} / {limite}</td>
-                <td style="color:#2ecc71;font-weight:bold;">{restantes}</td>
-                <td>{uso.updated_at or '-'}</td>
-                <td>
-                    <div class="d-flex justify-content-center align-items-center gap-2 flex-wrap">
-                        <form method="POST" class="d-flex gap-1 m-0">
-                            <input type="hidden" name="user_id" value="{u.id}">
-                            <input type="hidden" name="action" value="add">
-                            <input type="number" name="extra_amount" value="100" min="1" class="form-control form-control-sm bg-dark text-white border-secondary" style="width: 75px;" required>
-                            <button type="submit" class="btn btn-outline-info btn-sm">+ Agregar</button>
-                        </form>
-                        <form method="POST" class="m-0" onsubmit="return confirm('¿Resetear a 0 las extracciones usadas de {nombre}?');">
-                            <input type="hidden" name="user_id" value="{u.id}">
-                            <input type="hidden" name="action" value="reset">
-                            <button type="submit" class="btn btn-outline-warning btn-sm">Resetear a 0</button>
-                        </form>
-                    </div>
-                </td>
-            </tr>
-        """)
-
-    html = f"""
-    <!DOCTYPE html>
-    <html lang="es">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Consumo IA ({ym}) - METABOLISYS</title>
-        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    </head>
-    <body class="bg-dark text-light p-4">
-        <div class="container" style="max-width: 1080px;">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h4 class="text-warning m-0">Consumo Mensual de IA ({ym})</h4>
-                <a href="{url_for('index')}" class="btn btn-outline-secondary btn-sm">Volver</a>
-            </div>
-            {mensajes_html}
-            <div class="table-responsive">
-                <table class="table table-dark table-striped table-bordered align-middle text-center">
-                    <thead class="table-secondary text-dark">
-                        <tr>
-                            <th>Profesional</th>
-                            <th>Plan</th>
-                            <th>Usadas / Límite</th>
-                            <th>Restantes</th>
-                            <th>Último uso</th>
-                            <th>Acciones</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {''.join(filas) if filas else '<tr><td colspan="6">No hay médicos registrados.</td></tr>'}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </body>
-    </html>
-    """
-    return html
 @app.route('/admin/backup_db')
 @login_required
 def admin_backup_db():
@@ -2638,7 +2516,7 @@ def admin_panel():
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Panel Admin - METABOLISYS</title>
-        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+        <link href="[https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css](https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css)" rel="stylesheet">
     </head>
     <body style="background:#121212;color:#f8f9fa;" class="p-3 p-md-4">
         <div class="container-fluid" style="max-width: 1380px;">
