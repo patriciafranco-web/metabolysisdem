@@ -1,6 +1,22 @@
 {% extends "base.html" %}
 
 {% block content %}
+{% if aviso_vencimiento or aviso_ia_baja %}
+<div class="alert alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2 py-2 mb-3 shadow-sm">
+    <div class="small text-dark">
+        {% if aviso_vencimiento %}
+            <div><strong>⏳ Suscripción por vencer:</strong> Tu plan vence el <strong>{{ aviso_vencimiento.fecha }}</strong> ({{ 'hoy' if aviso_vencimiento.dias == 0 else 'en ' ~ aviso_vencimiento.dias ~ ' día(s)' }}).</div>
+        {% endif %}
+        {% if aviso_ia_baja %}
+            <div><strong>🤖 Cupo de IA bajo:</strong> Te quedan <strong>{{ aviso_ia_baja.restantes }}</strong> extracciones este mes ({{ aviso_ia_baja.usadas }}/{{ aviso_ia_baja.limite }}).</div>
+        {% endif %}
+    </div>
+    <a href="https://wa.me/{{ whatsapp_soporte }}?text=Hola%2C%20quiero%20renovar%20mi%20plan%20o%20ampliar%20mi%20cupo%20de%20IA%20en%20Metabolisys." target="_blank" class="btn btn-success btn-sm fw-bold">
+        Renovar por WhatsApp
+    </a>
+</div>
+{% endif %}
+
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <h3 class="text-white fw-bold m-0 d-flex align-items-center gap-2">
         <i class="bi bi-people-fill text-warning"></i>
